@@ -20,7 +20,9 @@ export function font(px) {
 
 // Kerning is stored per gap in the text box: key = index of the character
 // after the gap, value = thousandths of an em (as in After Effects).
-function setLines(ctx, { text, align, width, height, tracking, leading, kerns }, px) {
+// Line spacing per line is stored the same way on the line break above the
+// line: key = index of that "\n", value = thousandths of an em added.
+function setLines(ctx, { text, align, width, height, tracking, leading, kerns, lineGaps }, px) {
   ctx.font = font(px);
   ctx.letterSpacing = `${(TRACKING + tracking / 1000) * px}px`;
   const measure = (s) => (s ? ctx.measureText(s).width : 0);
@@ -35,10 +37,12 @@ function setLines(ctx, { text, align, width, height, tracking, leading, kerns },
 
   const lines = [];
   let offset = 0;
+  let shift = 0; // extra space above this row, summed from the line breaks above it
   raw.forEach((line, i) => {
     const start = offset;
     offset += line.length + 1;
     if (i < first || i > last) return;
+    if (i > first) shift += ((lineGaps[start - 1] || 0) / 1000) * px;
     const lead = line.length - line.trimStart().length;
     const t = line.trim();
     const rawStart = start + lead; // index of t[0] in the text box
@@ -73,7 +77,7 @@ function setLines(ctx, { text, align, width, height, tracking, leading, kerns },
         segs,
       });
     }
-    lines.push({ row: i - first, words, width: t ? measure(t) + cum[t.length - 1] : 0 });
+    lines.push({ row: i - first, shift, words, width: t ? measure(t) + cum[t.length - 1] : 0 });
   });
 
   const asc = ctx.measureText('Hdfl').actualBoundingBoxAscent;
@@ -86,13 +90,13 @@ function setLines(ctx, { text, align, width, height, tracking, leading, kerns },
     desc,
     pitch,
     blockWidth: Math.max(0, ...lines.map((l) => l.width)),
-    blockHeight: asc + (rows - 1) * pitch + desc,
+    blockHeight: asc + (rows - 1) * pitch + shift + desc,
   };
 }
 
 // Builds everything the drawing needs. Run again whenever a setting changes.
 export function typeset(ctx, opts) {
-  const o = { size: 1, tracking: 0, leading: 1, kerns: {}, ...opts };
+  const o = { size: 1, tracking: 0, leading: 1, kerns: {}, lineGaps: {}, ...opts };
   const { width, height, align } = o;
   let px = Math.round(SIZE * Math.min(width, height) * o.size);
   let s = setLines(ctx, o, px);
@@ -111,7 +115,7 @@ export function typeset(ctx, opts) {
     if (!l.words.length) continue; // an empty line only adds space
     const x =
       align === 'center' ? blockX + (s.blockWidth - l.width) / 2 : align === 'right' ? blockX + s.blockWidth - l.width : blockX;
-    const baseline = top + s.asc + l.row * s.pitch;
+    const baseline = top + s.asc + l.row * s.pitch + l.shift;
     for (const w of l.words) words.push({ ...w, x: x + w.x, baseline, line, index: words.length });
     line++;
   }

@@ -39,11 +39,12 @@ const DEFAULTS = {
   tracking: 0, // thousandths of an em, on top of the house tracking
   leading: 1, // times the house line spacing
   kerns: {}, // per gap in the text: { index of the character after the gap: thousandths of an em }
+  lineGaps: {}, // per line: { index of the line break above it: thousandths of an em }
   length: 4,
   fps: '24',
 };
 
-const KERN_STEP = 10; // thousandths of an em per click (Shift: 5x)
+const SPACING_STEP = 10; // kerning and line spacing: thousandths of an em per click (Shift: 5x)
 
 const STORAGE_KEY = 'mtv-title-maker:v1';
 
@@ -66,7 +67,7 @@ function loadState() {
     if (!RATES[s.fps]) s.fps = DEFAULTS.fps;
     if (!findStyle(s.inStyle)) s.inStyle = DEFAULTS.inStyle;
     if (s.outStyle !== 'hold' && !findStyle(s.outStyle)) s.outStyle = DEFAULTS.outStyle;
-    if (!s.kerns || typeof s.kerns !== 'object') s.kerns = {};
+    for (const key of ['kerns', 'lineGaps']) if (!s[key] || typeof s[key] !== 'object') s[key] = {};
     return s;
   } catch {
     return { ...DEFAULTS };
@@ -115,6 +116,7 @@ function relayout() {
     tracking: state.tracking,
     leading: state.leading,
     kerns: state.kerns,
+    lineGaps: state.lineGaps,
   });
   updateNotes();
 }
@@ -211,7 +213,7 @@ function updateNotes() {
   const usesMode = inStyle().usesMode || (outStyle() && outStyle().usesMode);
   $('#mode-field').classList.toggle('off', !usesMode);
   $('#mode-note').hidden = usesMode;
-  updateKerning();
+  updateSpacing();
 
   const lands = landsAt();
   const out = outStart();
@@ -242,11 +244,17 @@ function signed(v) {
   return v > 0 ? `+${v}` : v < 0 ? `\u2212${-v}` : '0';
 }
 
-// ---- Kerning ---------------------------------------------------------------
+// ---- Kerning and line spacing ------------------------------------------------
+//
+// Both work from the text box: put the cursor somewhere (or select a stretch)
+// and nudge. Values are thousandths of an em, saved per spot in the text:
+// kerning per gap between two characters (keyed by the index of the character
+// after the gap), line spacing per line (keyed by the index of the line break
+// above it).
 
-// The gaps the text cursor points at: the one gap at the cursor, or every gap
-// inside a selection. A gap is keyed by the index of the character after it.
-function selectedGaps() {
+// The kerning gaps the cursor points at: the one gap at the cursor, or every
+// gap inside a selection.
+function kernGaps() {
   const el = $('#text');
   const t = el.value;
   let from = el.selectionStart;
@@ -264,51 +272,111 @@ function selectedGaps() {
   return gaps;
 }
 
-function describeChar(c) {
-  return c === ' ' ? 'space' : `\u2018${c}\u2019`;
+// The rows the title uses: from the first line with text to the last one.
+function textRows(t) {
+  const lines = t.split('\n');
+  let first = 0;
+  let last = lines.length - 1;
+  while (first < last && !lines[first].trim()) first++;
+  while (last > first && !lines[last].trim()) last--;
+  const starts = [];
+  let o = 0;
+  for (const l of lines) {
+    starts.push(o);
+    o += l.length + 1;
+  }
+  return { first, last, starts };
 }
 
-function updateKerning() {
+const lineOf = (t, pos) => t.slice(0, pos).split('\n').length - 1;
+
+// The line breaks the cursor points at: the one above the cursor's line, or
+// every break inside a selection.
+function lineGaps() {
   const el = $('#text');
-  const gaps = selectedGaps();
-  const total = Object.keys(state.kerns).length;
-  const pair = $('#kern-pair');
-  const value = $('#kern-value');
-  if (!gaps.length) {
-    pair.textContent = 'Click between two letters in the text';
-    value.textContent = '\u2013';
-  } else if (gaps.length === 1) {
-    const g = gaps[0];
-    pair.textContent = `${describeChar(el.value[g - 1])} and ${describeChar(el.value[g])}`;
-    value.textContent = signed(state.kerns[g] || 0);
-  } else {
-    const vals = new Set(gaps.map((g) => state.kerns[g] || 0));
-    pair.textContent = `${gaps.length} gaps selected`;
-    value.textContent = vals.size === 1 ? signed([...vals][0]) : 'mixed';
-  }
-  for (const b of ['#kern-minus', '#kern-plus', '#kern-reset']) $(b).disabled = !gaps.length;
-  $('#kern-clear').hidden = !total;
-  $('#kern-clear').textContent = `Clear all kerning (${total} gap${total === 1 ? '' : 's'})`;
+  const t = el.value;
+  const { first, last, starts } = textRows(t);
+  const a = lineOf(t, el.selectionStart);
+  const b = lineOf(t, el.selectionEnd);
+  const gaps = [];
+  for (let r = Math.max(a === b ? a : a + 1, first + 1); r <= Math.min(b, last); r++) gaps.push(starts[r] - 1);
+  return gaps;
 }
 
-function nudgeKerning(delta) {
-  const gaps = selectedGaps();
-  if (!gaps.length) return;
-  const kerns = { ...state.kerns };
-  for (const g of gaps) {
-    const v = delta === null ? 0 : Math.max(-500, Math.min(500, (kerns[g] || 0) + delta));
-    if (v) kerns[g] = v;
-    else delete kerns[g];
+const describeChar = (c) => (c === ' ' ? 'space' : `\u2018${c}\u2019`);
+
+const SPACING = {
+  kern: {
+    key: 'kerns',
+    min: -500,
+    max: 500,
+    gaps: kernGaps,
+    none: 'Click between two letters in the text',
+    one: (g, t) => `${describeChar(t[g - 1])} and ${describeChar(t[g])}`,
+    many: (n) => `${n} gaps selected`,
+    clear: (n) => `Clear all kerning (${n} gap${n === 1 ? '' : 's'})`,
+    span: (g) => [g - 1, g], // the characters a saved value hangs on
+  },
+  line: {
+    key: 'lineGaps',
+    min: -500,
+    max: 1000,
+    gaps: lineGaps,
+    none: 'Click in the second line or below',
+    one: (g, t) => {
+      const n = lineOf(t, g + 1) - textRows(t).first;
+      return `Between lines ${n} and ${n + 1}`;
+    },
+    many: (n) => `${n} line breaks selected`,
+    clear: (n) => `Clear all line spacing (${n} line${n === 1 ? '' : 's'})`,
+    span: (g) => [g, g],
+  },
+};
+
+function updateSpacing() {
+  const t = $('#text').value;
+  for (const [kind, sp] of Object.entries(SPACING)) {
+    const gaps = sp.gaps();
+    const values = state[sp.key];
+    const total = Object.keys(values).length;
+    const pair = $(`#${kind}-pair`);
+    const value = $(`#${kind}-value`);
+    if (!gaps.length) {
+      pair.textContent = sp.none;
+      value.textContent = '\u2013';
+    } else if (gaps.length === 1) {
+      pair.textContent = sp.one(gaps[0], t);
+      value.textContent = signed(values[gaps[0]] || 0);
+    } else {
+      const vals = new Set(gaps.map((g) => values[g] || 0));
+      pair.textContent = sp.many(gaps.length);
+      value.textContent = vals.size === 1 ? signed([...vals][0]) : 'mixed';
+    }
+    for (const b of ['minus', 'plus', 'reset']) $(`#${kind}-${b}`).disabled = !gaps.length;
+    const clear = $(`#${kind}-clear`);
+    clear.hidden = !total;
+    clear.textContent = sp.clear(total);
   }
-  set({ kerns }, false);
+}
+
+// delta in thousandths of an em, or null to reset.
+function nudge(kind, delta) {
+  const sp = SPACING[kind];
+  const gaps = sp.gaps();
+  if (!gaps.length) return;
+  const values = { ...state[sp.key] };
+  for (const g of gaps) {
+    const v = delta === null ? 0 : Math.max(sp.min, Math.min(sp.max, (values[g] || 0) + delta));
+    if (v) values[g] = v;
+    else delete values[g];
+  }
+  set({ [sp.key]: values }, false);
   showLanded();
 }
 
-// Keeps kerning on the same letters while the text is edited: a gap survives
-// as long as the two characters on either side of it are untouched.
-function shiftKerns(oldText, newText) {
-  const keys = Object.keys(state.kerns);
-  if (!keys.length) return state.kerns;
+// Keeps kerning and line spacing on the same letters and lines while the text
+// is edited: a value survives as long as the characters it hangs on are untouched.
+function shiftSpacing(oldText, newText) {
   let p = 0;
   while (p < oldText.length && p < newText.length && oldText[p] === newText[p]) p++;
   let s = 0;
@@ -319,13 +387,17 @@ function shiftKerns(oldText, newText) {
   )
     s++;
   const delta = newText.length - oldText.length;
-  const kerns = {};
-  for (const k of keys) {
-    const g = Number(k);
-    if (g < p) kerns[g] = state.kerns[k];
-    else if (g - 1 >= oldText.length - s) kerns[g + delta] = state.kerns[k];
+  const patch = {};
+  for (const sp of Object.values(SPACING)) {
+    const out = {};
+    for (const [k, v] of Object.entries(state[sp.key])) {
+      const [lo, hi] = sp.span(Number(k));
+      if (hi < p) out[k] = v;
+      else if (lo >= oldText.length - s) out[Number(k) + delta] = v;
+    }
+    patch[sp.key] = out;
   }
-  return kerns;
+  return patch;
 }
 
 function bindControls() {
@@ -341,30 +413,35 @@ function bindControls() {
   const text = $('#text');
   text.value = state.text;
   text.addEventListener('input', () => {
-    const kerns = shiftKerns(state.text, text.value);
-    set({ text: text.value, kerns }, false);
+    const patch = shiftSpacing(state.text, text.value);
+    set({ text: text.value, ...patch }, false);
   });
   document.addEventListener('selectionchange', () => {
-    if (document.activeElement === text) updateKerning();
+    if (document.activeElement === text) updateSpacing();
   });
-  for (const ev of ['keyup', 'click', 'focus', 'select']) text.addEventListener(ev, updateKerning);
-  // Option + left/right kerns the gap at the cursor, as in design apps.
+  for (const ev of ['keyup', 'click', 'focus', 'select']) text.addEventListener(ev, updateSpacing);
+  // As in design apps: Option + left/right kerns, Option + up/down moves the
+  // line closer to or further from the line above.
+  const KEYS = { ArrowLeft: ['kern', -1], ArrowRight: ['kern', 1], ArrowUp: ['line', -1], ArrowDown: ['line', 1] };
   text.addEventListener('keydown', (e) => {
-    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (e.altKey && KEYS[e.key]) {
       e.preventDefault();
-      nudgeKerning((e.key === 'ArrowLeft' ? -1 : 1) * KERN_STEP * (e.shiftKey ? 5 : 1));
+      const [kind, dir] = KEYS[e.key];
+      nudge(kind, dir * SPACING_STEP * (e.shiftKey ? 5 : 1));
     }
   });
-  // Buttons keep the cursor in the text box, so the gap stays selected.
-  for (const [id, delta] of [['#kern-minus', -KERN_STEP], ['#kern-plus', KERN_STEP], ['#kern-reset', null]]) {
-    const btn = $(id);
-    btn.addEventListener('mousedown', (e) => e.preventDefault());
-    btn.addEventListener('click', (e) => nudgeKerning(delta === null ? null : delta * (e.shiftKey ? 5 : 1)));
+  for (const kind of Object.keys(SPACING)) {
+    // Buttons keep the cursor in the text box, so the gap stays selected.
+    for (const [b, delta] of [['minus', -SPACING_STEP], ['plus', SPACING_STEP], ['reset', null]]) {
+      const btn = $(`#${kind}-${b}`);
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+      btn.addEventListener('click', (e) => nudge(kind, delta === null ? null : delta * (e.shiftKey ? 5 : 1)));
+    }
+    $(`#${kind}-clear`).addEventListener('click', () => {
+      set({ [SPACING[kind].key]: {} }, false);
+      showLanded();
+    });
   }
-  $('#kern-clear').addEventListener('click', () => {
-    set({ kerns: {} }, false);
-    showLanded();
-  });
 
   for (const name of ['align', 'mode', 'frame']) {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) {

@@ -41,6 +41,15 @@
           <button id="kern-reset" type="button" class="link" title="Back to the normal spacing for this gap">Reset</button>
         </div>
         <p class="note">Put the cursor between two letters (or select a few) and press − or +, or Option + ← →. <button id="kern-clear" type="button" class="link" hidden></button></p>
+        <div class="kern" aria-label="Line spacing per line">
+          <span class="kern-title">Line</span>
+          <span id="line-pair" class="kern-pair"></span>
+          <button id="line-minus" type="button" class="kern-btn" title="Closer to the line above (Option + ↑, Shift for bigger steps)" aria-label="Closer">−</button>
+          <output id="line-value" class="kern-value"></output>
+          <button id="line-plus" type="button" class="kern-btn" title="Further from the line above (Option + ↓, Shift for bigger steps)" aria-label="Further">+</button>
+          <button id="line-reset" type="button" class="link" title="Back to the normal spacing for this line">Reset</button>
+        </div>
+        <p class="note">Put the cursor in a line to move it closer to or further from the line above: press − or +, or Option + ↑ ↓. Select several lines to move them all. <button id="line-clear" type="button" class="link" hidden></button></p>
       </div>
 
       <div class="field">
