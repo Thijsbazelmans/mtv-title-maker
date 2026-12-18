@@ -16,7 +16,8 @@ export const STYLES = [colorCoin, whiteCoin, circleSwipe, wordPan];
 export const findStyle = (id) => STYLES.find((s) => s.id === id) || null;
 
 // Draws one frame. `t` is style time (seconds times the speed); `outAt` is the
-// style time the out starts, or null to hold to the end.
+// style time the out starts, or null to hold to the end. A null inStyle means
+// the title is on screen from the first frame.
 export function drawFrame(ctx, L, t, { inStyle, outStyle, outAt, mode }) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -28,7 +29,7 @@ export function drawFrame(ctx, L, t, { inStyle, outStyle, outAt, mode }) {
   ctx.textAlign = 'left';
 
   for (const w of L.words) {
-    const a = inStyle.in.at(w, t, L, mode);
+    const a = inStyle ? inStyle.in.at(w, t, L, mode) : null;
     if (a && a.hidden) continue;
     const b = outStyle && outAt !== null ? outStyle.out.at(w, t - outAt, L, mode) : null;
     if (b && b.hidden) continue;

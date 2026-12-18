@@ -28,7 +28,7 @@ const RATES = {
 };
 
 const DEFAULTS = {
-  inStyle: 'color-coin',
+  inStyle: 'color-coin', // or 'hold'
   outStyle: 'word-pan', // or 'hold'
   text: 'Fake is real\nMike Teevee\nTitle Maker',
   align: 'left',
@@ -65,7 +65,7 @@ function loadState() {
     const s = { ...DEFAULTS, ...saved };
     if (!FRAMES[s.frame]) s.frame = DEFAULTS.frame;
     if (!RATES[s.fps]) s.fps = DEFAULTS.fps;
-    if (!findStyle(s.inStyle)) s.inStyle = DEFAULTS.inStyle;
+    if (s.inStyle !== 'hold' && !findStyle(s.inStyle)) s.inStyle = DEFAULTS.inStyle;
     if (s.outStyle !== 'hold' && !findStyle(s.outStyle)) s.outStyle = DEFAULTS.outStyle;
     for (const key of ['kerns', 'lineGaps']) if (!s[key] || typeof s[key] !== 'object') s[key] = {};
     return s;
@@ -92,12 +92,12 @@ let startedAt = performance.now();
 let time = 0; // seconds into the title
 let exporting = false;
 
-const inStyle = () => findStyle(state.inStyle) || STYLES[0];
+const inStyle = () => (state.inStyle === 'hold' ? null : findStyle(state.inStyle) || STYLES[0]);
 const outStyle = () => (state.outStyle === 'hold' ? null : findStyle(state.outStyle));
 const fpsFraction = () => RATES[state.fps];
 const fps = () => fpsFraction()[0] / fpsFraction()[1];
 const totalFrames = () => Math.max(1, Math.round(state.length * fps()));
-const landsAt = () => inStyle().in.length(layout, state.mode) / state.speed;
+const landsAt = () => (inStyle() ? inStyle().in.length(layout, state.mode) / state.speed : 0);
 
 // ---- Layout + drawing ------------------------------------------------------
 
@@ -210,9 +210,13 @@ function updateNotes() {
   $('#leading-out').textContent = `${Math.round(state.leading * 100)}%`;
 
   // "Animate by" only matters to the coin styles; Word Pan always goes word by word.
-  const usesMode = inStyle().usesMode || (outStyle() && outStyle().usesMode);
+  const moving = [inStyle(), outStyle()].filter(Boolean);
+  const usesMode = moving.some((s) => s.usesMode);
   $('#mode-field').classList.toggle('off', !usesMode);
   $('#mode-note').hidden = usesMode;
+  $('#mode-note').textContent = moving.length
+    ? 'Word Pan always moves word by word.'
+    : 'Nothing animates: the title holds from start to end.';
   updateSpacing();
 
   const lands = landsAt();
@@ -223,6 +227,14 @@ function updateNotes() {
   let warn = false;
   if (!layout.words.length) {
     text = 'Type a title to see it animate.';
+  } else if (!inStyle() && out === null) {
+    text = `The title is on screen, still, for the whole ${length} s.`;
+  } else if (!inStyle()) {
+    warn = out < 0;
+    const needed = state.length - out;
+    text = warn
+      ? `The out needs ${needed.toFixed(1)} s. Make the length at least ${(Math.ceil(needed * 2) / 2).toFixed(1)} s or the speed faster.`
+      : `On screen from the first frame, holds, then animates out from ${out.toFixed(1)} s. The last frame is black.`;
   } else if (out === null) {
     warn = lands > state.length + 1e-6;
     text = warn
@@ -412,7 +424,7 @@ function bindControls() {
   for (const id of ['in-style', 'out-style']) {
     const sel = $(`#${id}`);
     for (const s of STYLES) sel.add(new Option(s.name, s.id));
-    if (id === 'out-style') sel.add(new Option('Hold (no out)', 'hold'));
+    sel.add(new Option(id === 'in-style' ? 'Hold (no in)' : 'Hold (no out)', 'hold'));
     const key = id === 'in-style' ? 'inStyle' : 'outStyle';
     sel.value = state[key];
     sel.addEventListener('change', () => set({ [key]: sel.value }, true));
@@ -524,7 +536,7 @@ function fileName() {
       .trim()
       .replace(/\s+/g, '_')
       .slice(0, 32) || 'title';
-  const name = (s) => s.name.replace(/\s+/g, '');
+  const name = (s) => (s ? s.name.replace(/\s+/g, '') : 'Hold');
   const styleName = outStyle() ? `${name(inStyle())}-${name(outStyle())}` : name(inStyle());
   return `MTV_${styleName}_${state.frame}_${state.fps.replace('.', '')}fps_${slug}.mp4`;
 }
