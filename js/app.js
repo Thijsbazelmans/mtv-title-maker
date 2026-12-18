@@ -290,16 +290,22 @@ function textRows(t) {
 
 const lineOf = (t, pos) => t.slice(0, pos).split('\n').length - 1;
 
-// The line breaks the cursor points at: the one above the cursor's line, or
-// every break inside a selection.
+// The line breaks the cursor points at: the one above the cursor's line (in
+// the first line, the one below it, as there is nothing above), or every break
+// inside a selection that spans lines.
 function lineGaps() {
   const el = $('#text');
   const t = el.value;
   const { first, last, starts } = textRows(t);
+  if (last <= first) return []; // one line: nothing to space
   const a = lineOf(t, el.selectionStart);
   const b = lineOf(t, el.selectionEnd);
   const gaps = [];
-  for (let r = Math.max(a === b ? a : a + 1, first + 1); r <= Math.min(b, last); r++) gaps.push(starts[r] - 1);
+  if (a === b) {
+    gaps.push(starts[Math.min(last, Math.max(first + 1, a))] - 1);
+  } else {
+    for (let r = Math.max(a + 1, first + 1); r <= Math.min(b, last); r++) gaps.push(starts[r] - 1);
+  }
   return gaps;
 }
 
@@ -322,7 +328,7 @@ const SPACING = {
     min: -500,
     max: 1000,
     gaps: lineGaps,
-    none: 'Click in the second line or below',
+    none: 'Needs a title of two lines or more',
     one: (g, t) => {
       const n = lineOf(t, g + 1) - textRows(t).first;
       return `Between lines ${n} and ${n + 1}`;
@@ -352,7 +358,9 @@ function updateSpacing() {
       pair.textContent = sp.many(gaps.length);
       value.textContent = vals.size === 1 ? signed([...vals][0]) : 'mixed';
     }
-    for (const b of ['minus', 'plus', 'reset']) $(`#${kind}-${b}`).disabled = !gaps.length;
+    // aria-disabled, not disabled: a disabled button would pull the cursor
+    // out of the text box when clicked.
+    for (const b of ['minus', 'plus', 'reset']) $(`#${kind}-${b}`).setAttribute('aria-disabled', String(!gaps.length));
     const clear = $(`#${kind}-clear`);
     clear.hidden = !total;
     clear.textContent = sp.clear(total);

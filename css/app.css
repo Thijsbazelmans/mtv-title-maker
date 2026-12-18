@@ -168,7 +168,7 @@ input[type='range'] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
   cursor: pointer;
 }
 
-.link:disabled { opacity: 0.35; cursor: default; }
+.link:disabled, .link[aria-disabled='true'] { opacity: 0.35; cursor: default; }
 .note .link { margin-left: 4px; }
 
 .kern {
@@ -190,7 +190,7 @@ input[type='range'] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
   cursor: pointer;
 }
 .kern-btn:hover { background: #f4e9b3; }
-.kern-btn:disabled { opacity: 0.35; cursor: default; background: var(--paper); }
+.kern-btn[aria-disabled='true'] { opacity: 0.35; cursor: default; background: var(--paper); }
 .kern-value { min-width: 38px; text-align: center; font: 600 11px var(--mono); }
 
 .stage {

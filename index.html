@@ -6,8 +6,23 @@
   <title>MTV Title Maker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='6' y='8' width='20' height='5' fill='%23EECA16'/%3E%3Crect x='6' y='15' width='14' height='5' fill='%23FF6CF1'/%3E%3Crect x='6' y='22' width='17' height='5' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/host-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css">
-  <script type="module" src="js/app.js"></script>
+  <link rel="stylesheet" href="css/app.css?v=20261218c">
+  <!-- Version stamp (?v=): change it on every update in all places, so browsers
+       never mix old and new files (GitHub Pages lets them keep each one 10 min). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "./js/app.js": "./js/app.js?v=20261218c",
+      "./js/type.js": "./js/type.js?v=20261218c",
+      "./js/palette.js": "./js/palette.js?v=20261218c",
+      "./js/styles/index.js": "./js/styles/index.js?v=20261218c",
+      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218c",
+      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218c",
+      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218c"
+    }
+  }
+  </script>
+  <script type="module" src="js/app.js?v=20261218c"></script>
 </head>
 <body>
   <header class="topbar">
@@ -49,7 +64,7 @@
           <button id="line-plus" type="button" class="kern-btn" title="Further from the line above (Option + ↓, Shift for bigger steps)" aria-label="Further">+</button>
           <button id="line-reset" type="button" class="link" title="Back to the normal spacing for this line">Reset</button>
         </div>
-        <p class="note">Put the cursor in a line to move it closer to or further from the line above: press − or +, or Option + ↑ ↓. Select several lines to move them all. <button id="line-clear" type="button" class="link" hidden></button></p>
+        <p class="note">Put the cursor in a line and press − or + (or Option + ↑ ↓) to change the space above it; in the first line, the space below it. Select several lines to change them all. <button id="line-clear" type="button" class="link" hidden></button></p>
       </div>
 
       <div class="field">
