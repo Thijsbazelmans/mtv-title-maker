@@ -7,11 +7,10 @@ import {
   QUALITY_VERY_HIGH,
   canEncodeVideo,
 } from '../vendor/mediabunny.min.mjs';
-import colorCoin from './styles/color-coin.js';
+import { STYLES, findStyle, drawFrame } from './styles/index.js';
+import { typeset } from './type.js';
 
 // ---- Options ---------------------------------------------------------------
-
-const STYLES = [colorCoin];
 
 const FRAMES = {
   '16x9': { w: 1920, h: 1080 },
@@ -29,17 +28,22 @@ const RATES = {
 };
 
 const DEFAULTS = {
-  style: 'color-coin',
+  inStyle: 'color-coin',
+  outStyle: 'word-pan', // or 'hold'
   text: 'Fake is real\nMike Teevee\nTitle Maker',
   align: 'left',
   mode: 'line',
   frame: '16x9',
   speed: 1,
   size: 1,
+  tracking: 0, // thousandths of an em, on top of the house tracking
+  leading: 1, // times the house line spacing
+  kerns: {}, // per gap in the text: { index of the character after the gap: thousandths of an em }
   length: 4,
   fps: '24',
-  end: 'out',
 };
+
+const KERN_STEP = 10; // thousandths of an em per click (Shift: 5x)
 
 const STORAGE_KEY = 'mtv-title-maker:v1';
 
@@ -52,11 +56,17 @@ const state = loadState();
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    // Settings saved by the first version: one style plus an Animate out / Hold switch.
+    if (saved.style && !saved.inStyle) saved.inStyle = saved.style;
+    if (saved.end === 'hold' && !saved.outStyle) saved.outStyle = 'hold';
+    delete saved.style;
+    delete saved.end;
     const s = { ...DEFAULTS, ...saved };
     if (!FRAMES[s.frame]) s.frame = DEFAULTS.frame;
     if (!RATES[s.fps]) s.fps = DEFAULTS.fps;
-    if (!STYLES.some((x) => x.id === s.style)) s.style = DEFAULTS.style;
-    if (!['out', 'hold'].includes(s.end)) s.end = DEFAULTS.end;
+    if (!findStyle(s.inStyle)) s.inStyle = DEFAULTS.inStyle;
+    if (s.outStyle !== 'hold' && !findStyle(s.outStyle)) s.outStyle = DEFAULTS.outStyle;
+    if (!s.kerns || typeof s.kerns !== 'object') s.kerns = {};
     return s;
   } catch {
     return { ...DEFAULTS };
@@ -81,11 +91,12 @@ let startedAt = performance.now();
 let time = 0; // seconds into the title
 let exporting = false;
 
-const style = () => STYLES.find((s) => s.id === state.style) || STYLES[0];
+const inStyle = () => findStyle(state.inStyle) || STYLES[0];
+const outStyle = () => (state.outStyle === 'hold' ? null : findStyle(state.outStyle));
 const fpsFraction = () => RATES[state.fps];
 const fps = () => fpsFraction()[0] / fpsFraction()[1];
 const totalFrames = () => Math.max(1, Math.round(state.length * fps()));
-const landsAt = () => style().animationLength(layout) / state.speed;
+const landsAt = () => inStyle().in.length(layout, state.mode) / state.speed;
 
 // ---- Layout + drawing ------------------------------------------------------
 
@@ -95,30 +106,44 @@ function relayout() {
     canvas.width = w;
     canvas.height = h;
   }
-  layout = style().layout(ctx, {
+  layout = typeset(ctx, {
     text: state.text,
     align: state.align,
-    mode: state.mode,
     width: w,
     height: h,
     size: state.size,
+    tracking: state.tracking,
+    leading: state.leading,
+    kerns: state.kerns,
   });
   updateNotes();
 }
 
-// When the out starts (in seconds), timed so the first word leaves on the
+// When the out starts (in seconds), timed so the last word is gone on the
 // final frame and that frame is clean black. Null when the title just holds.
 function outStart() {
-  if (state.end !== 'out') return null;
+  const out = outStyle();
+  if (!out) return null;
   const lastFrame = (totalFrames() - 1) / fps();
-  return lastFrame - style().outLength(layout) / state.speed;
+  return lastFrame - out.out.length(layout, state.mode) / state.speed;
 }
 
 function render(targetCtx, seconds) {
   const out = outStart();
-  style().draw(targetCtx, layout, seconds * state.speed, {
+  drawFrame(targetCtx, layout, seconds * state.speed, {
+    inStyle: inStyle(),
+    outStyle: outStyle(),
     outAt: out === null ? null : out * state.speed,
+    mode: state.mode,
   });
+}
+
+// Pause on the landed title (just before the out), e.g. while kerning.
+function showLanded() {
+  const out = outStart();
+  const at = out === null ? landsAt() : Math.min(landsAt(), Math.max(0, out - 0.05));
+  setPlaying(false);
+  time = Math.min(state.length, at);
 }
 
 // Show exactly the frames the export will contain.
@@ -179,6 +204,14 @@ function updateNotes() {
   $('#size-out').textContent = layout.fitted
     ? `${Math.round(state.size * 100)}% (shrunk to fit)`
     : `${Math.round(state.size * 100)}%`;
+  $('#tracking-out').textContent = signed(state.tracking);
+  $('#leading-out').textContent = `${Math.round(state.leading * 100)}%`;
+
+  // "Animate by" only matters to the coin styles; Word Pan always goes word by word.
+  const usesMode = inStyle().usesMode || (outStyle() && outStyle().usesMode);
+  $('#mode-field').classList.toggle('off', !usesMode);
+  $('#mode-note').hidden = usesMode;
+  updateKerning();
 
   const lands = landsAt();
   const out = outStart();
@@ -186,7 +219,9 @@ function updateNotes() {
   const note = $('#timing-note');
   let text;
   let warn = false;
-  if (out === null) {
+  if (!layout.words.length) {
+    text = 'Type a title to see it animate.';
+  } else if (out === null) {
     warn = lands > state.length + 1e-6;
     text = warn
       ? `The animation needs ${lands.toFixed(1)} s to land. Make the length longer or the speed faster.`
@@ -203,17 +238,135 @@ function updateNotes() {
   note.classList.toggle('warn', warn);
 }
 
+function signed(v) {
+  return v > 0 ? `+${v}` : v < 0 ? `\u2212${-v}` : '0';
+}
+
+// ---- Kerning ---------------------------------------------------------------
+
+// The gaps the text cursor points at: the one gap at the cursor, or every gap
+// inside a selection. A gap is keyed by the index of the character after it.
+function selectedGaps() {
+  const el = $('#text');
+  const t = el.value;
+  let from = el.selectionStart;
+  let to = el.selectionEnd;
+  if (from === to) {
+    from -= 1;
+    to += 1;
+  }
+  const gaps = [];
+  for (let g = Math.max(1, from + 1); g <= Math.min(t.length - 1, to - 1); g++) {
+    if (t[g - 1] === '\n' || t[g] === '\n') continue;
+    if (!t.slice(0, g).split('\n').pop().trim() || !t.slice(g).split('\n')[0].trim()) continue; // line ends
+    gaps.push(g);
+  }
+  return gaps;
+}
+
+function describeChar(c) {
+  return c === ' ' ? 'space' : `\u2018${c}\u2019`;
+}
+
+function updateKerning() {
+  const el = $('#text');
+  const gaps = selectedGaps();
+  const total = Object.keys(state.kerns).length;
+  const pair = $('#kern-pair');
+  const value = $('#kern-value');
+  if (!gaps.length) {
+    pair.textContent = 'Click between two letters in the text';
+    value.textContent = '\u2013';
+  } else if (gaps.length === 1) {
+    const g = gaps[0];
+    pair.textContent = `${describeChar(el.value[g - 1])} and ${describeChar(el.value[g])}`;
+    value.textContent = signed(state.kerns[g] || 0);
+  } else {
+    const vals = new Set(gaps.map((g) => state.kerns[g] || 0));
+    pair.textContent = `${gaps.length} gaps selected`;
+    value.textContent = vals.size === 1 ? signed([...vals][0]) : 'mixed';
+  }
+  for (const b of ['#kern-minus', '#kern-plus', '#kern-reset']) $(b).disabled = !gaps.length;
+  $('#kern-clear').hidden = !total;
+  $('#kern-clear').textContent = `Clear all kerning (${total} gap${total === 1 ? '' : 's'})`;
+}
+
+function nudgeKerning(delta) {
+  const gaps = selectedGaps();
+  if (!gaps.length) return;
+  const kerns = { ...state.kerns };
+  for (const g of gaps) {
+    const v = delta === null ? 0 : Math.max(-500, Math.min(500, (kerns[g] || 0) + delta));
+    if (v) kerns[g] = v;
+    else delete kerns[g];
+  }
+  set({ kerns }, false);
+  showLanded();
+}
+
+// Keeps kerning on the same letters while the text is edited: a gap survives
+// as long as the two characters on either side of it are untouched.
+function shiftKerns(oldText, newText) {
+  const keys = Object.keys(state.kerns);
+  if (!keys.length) return state.kerns;
+  let p = 0;
+  while (p < oldText.length && p < newText.length && oldText[p] === newText[p]) p++;
+  let s = 0;
+  while (
+    s < oldText.length - p &&
+    s < newText.length - p &&
+    oldText[oldText.length - 1 - s] === newText[newText.length - 1 - s]
+  )
+    s++;
+  const delta = newText.length - oldText.length;
+  const kerns = {};
+  for (const k of keys) {
+    const g = Number(k);
+    if (g < p) kerns[g] = state.kerns[k];
+    else if (g - 1 >= oldText.length - s) kerns[g + delta] = state.kerns[k];
+  }
+  return kerns;
+}
+
 function bindControls() {
-  const styleSel = $('#style');
-  for (const s of STYLES) styleSel.add(new Option(s.name, s.id));
-  styleSel.value = state.style;
-  styleSel.addEventListener('change', () => set({ style: styleSel.value }, true));
+  for (const id of ['in-style', 'out-style']) {
+    const sel = $(`#${id}`);
+    for (const s of STYLES) sel.add(new Option(s.name, s.id));
+    if (id === 'out-style') sel.add(new Option('Hold (no out)', 'hold'));
+    const key = id === 'in-style' ? 'inStyle' : 'outStyle';
+    sel.value = state[key];
+    sel.addEventListener('change', () => set({ [key]: sel.value }, true));
+  }
 
   const text = $('#text');
   text.value = state.text;
-  text.addEventListener('input', () => set({ text: text.value }, false));
+  text.addEventListener('input', () => {
+    const kerns = shiftKerns(state.text, text.value);
+    set({ text: text.value, kerns }, false);
+  });
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement === text) updateKerning();
+  });
+  for (const ev of ['keyup', 'click', 'focus', 'select']) text.addEventListener(ev, updateKerning);
+  // Option + left/right kerns the gap at the cursor, as in design apps.
+  text.addEventListener('keydown', (e) => {
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      nudgeKerning((e.key === 'ArrowLeft' ? -1 : 1) * KERN_STEP * (e.shiftKey ? 5 : 1));
+    }
+  });
+  // Buttons keep the cursor in the text box, so the gap stays selected.
+  for (const [id, delta] of [['#kern-minus', -KERN_STEP], ['#kern-plus', KERN_STEP], ['#kern-reset', null]]) {
+    const btn = $(id);
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => nudgeKerning(delta === null ? null : delta * (e.shiftKey ? 5 : 1)));
+  }
+  $('#kern-clear').addEventListener('click', () => {
+    set({ kerns: {} }, false);
+    showLanded();
+  });
 
-  for (const name of ['align', 'mode', 'frame', 'end']) {
+  for (const name of ['align', 'mode', 'frame']) {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
       input.checked = input.value === state[name];
       input.addEventListener('change', () => set({ [name]: input.value }, true));
@@ -225,9 +378,11 @@ function bindControls() {
   speed.addEventListener('input', () => set({ speed: Number(speed.value) }, false));
   speed.addEventListener('change', () => restart());
 
-  const size = $('#size');
-  size.value = state.size;
-  size.addEventListener('input', () => set({ size: Number(size.value) }, false));
+  for (const key of ['size', 'tracking', 'leading']) {
+    const el = $(`#${key}`);
+    el.value = state[key];
+    el.addEventListener('input', () => set({ [key]: Number(el.value) }, false));
+  }
 
   for (const btn of document.querySelectorAll('[data-reset]')) {
     btn.addEventListener('click', () => {
@@ -284,7 +439,8 @@ function fileName() {
       .trim()
       .replace(/\s+/g, '_')
       .slice(0, 32) || 'title';
-  const styleName = style().name.replace(/\s+/g, '');
+  const name = (s) => s.name.replace(/\s+/g, '');
+  const styleName = outStyle() ? `${name(inStyle())}-${name(outStyle())}` : name(inStyle());
   return `MTV_${styleName}_${state.frame}_${state.fps.replace('.', '')}fps_${slug}.mp4`;
 }
 

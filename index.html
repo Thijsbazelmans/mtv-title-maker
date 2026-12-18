@@ -17,15 +17,30 @@
 
   <main class="layout">
     <aside class="panel">
-      <div class="field">
-        <label class="label" for="style">Style</label>
-        <select id="style" class="select"></select>
+      <div class="field two styles">
+        <div>
+          <label class="label" for="in-style">Animate in</label>
+          <select id="in-style" class="select"></select>
+        </div>
+        <div>
+          <label class="label" for="out-style">Animate out</label>
+          <select id="out-style" class="select"></select>
+        </div>
       </div>
 
       <div class="field">
         <label class="label" for="text">Text <span id="line-count" class="hint"></span></label>
         <textarea id="text" spellcheck="false" placeholder="Type your title. Press Enter for a new line."></textarea>
         <p class="note">Every Enter starts a new line on screen.</p>
+        <div class="kern" aria-label="Kerning">
+          <span class="kern-title">Kern</span>
+          <span id="kern-pair" class="kern-pair"></span>
+          <button id="kern-minus" type="button" class="kern-btn" title="Tighter (Option + ←, Shift for bigger steps)" aria-label="Tighter">−</button>
+          <output id="kern-value" class="kern-value"></output>
+          <button id="kern-plus" type="button" class="kern-btn" title="Looser (Option + →, Shift for bigger steps)" aria-label="Looser">+</button>
+          <button id="kern-reset" type="button" class="link" title="Back to the normal spacing for this gap">Reset</button>
+        </div>
+        <p class="note">Put the cursor between two letters (or select a few) and press − or +, or Option + ← →. <button id="kern-clear" type="button" class="link" hidden></button></p>
       </div>
 
       <div class="field">
@@ -37,20 +52,13 @@
         </div>
       </div>
 
-      <div class="field">
-        <div class="label">Pop in</div>
-        <div class="seg" role="radiogroup" aria-label="Pop in">
+      <div class="field" id="mode-field">
+        <div class="label">Animate by</div>
+        <div class="seg" role="radiogroup" aria-label="Animate by">
           <label><input type="radio" name="mode" value="line"><span>Line by line</span></label>
           <label><input type="radio" name="mode" value="word"><span>Word by word</span></label>
         </div>
-      </div>
-
-      <div class="field">
-        <div class="label">At the end</div>
-        <div class="seg" role="radiogroup" aria-label="At the end">
-          <label><input type="radio" name="end" value="out"><span>Animate out</span></label>
-          <label><input type="radio" name="end" value="hold"><span>Hold</span></label>
-        </div>
+        <p id="mode-note" class="note" hidden>Word Pan always moves word by word.</p>
       </div>
 
       <div class="field">
@@ -73,6 +81,18 @@
         <label class="label" for="size">Text size <output id="size-out" class="hint"></output></label>
         <input id="size" type="range" min="0.5" max="1.5" step="0.05">
         <div class="scale"><span>Smaller</span><button type="button" class="link" data-reset="size">Reset</button><span>Bigger</span></div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="tracking">Letter spacing <output id="tracking-out" class="hint"></output></label>
+        <input id="tracking" type="range" min="-60" max="60" step="1">
+        <div class="scale"><span>Tighter</span><button type="button" class="link" data-reset="tracking">Reset</button><span>Looser</span></div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="leading">Line spacing <output id="leading-out" class="hint"></output></label>
+        <input id="leading" type="range" min="0.8" max="1.3" step="0.01">
+        <div class="scale"><span>Closer</span><button type="button" class="link" data-reset="leading">Reset</button><span>Further</span></div>
       </div>
 
       <div class="field two">
