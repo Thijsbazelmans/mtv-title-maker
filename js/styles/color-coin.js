@@ -1,8 +1,11 @@
 // "Color Coin" (Expression 02 in the MTV motion graphics guide).
 //
-// Every line (or word) pops in squashed and a little low, flicks through
+// In: every line (or word) pops in squashed and a little low, flicks through
 // green -> pink -> yellow or red, lands on white, and eases up into place.
-// All numbers below were measured frame by frame from the 60 fps reference.
+// Out (taken from the guide's Circle Swipe example): the words slide right,
+// speeding up, the later ones a little ahead so the gaps widen, and blink out
+// one by one, last word first.
+// All numbers below were measured frame by frame from the 60 fps references.
 
 import { PALETTE } from '../palette.js';
 
@@ -32,6 +35,15 @@ const RISE_TAU = 0.27;      // exponential ease of the rise (s)
 const riseAt = (y) => Math.min(0.75, Math.max(0.45, 0.65 - 0.106 * (y - 0.223))); // in line pitches
 const squashAt = (y) => Math.min(0.85, Math.max(0.5, 0.778 - 0.272 * (y - 0.223)));
 const unfoldTauAt = (y) => Math.min(0.16, Math.max(0.06, 0.075 + 0.09 * (y - 0.223)));
+
+// Out. Each word moves right by OUT_START em * (e^(age / OUT_TAU) - 1) and is
+// cut once it has travelled OUT_CUT em. The word before it starts OUT_STAGGER
+// later, so the last word leaves first.
+const OUT_STAGGER = 3.1 / 60;
+const OUT_TAU = 0.245;
+const OUT_START = 0.033;    // em
+const OUT_CUT = 0.95;       // em
+const OUT_CUT_AGE = OUT_TAU * Math.log(OUT_CUT / OUT_START + 1); // ~0.83 s
 
 function font(px) {
   return `${FONT_WEIGHT} ${px}px ${FONT_FAMILY}`;
@@ -85,37 +97,43 @@ export default {
 
     const blockX = (width - m.width) / 2;
     const top = (height - m.height) / 2;
-    const units = [];
+    // Words are what gets drawn (the out always works word by word). Each word
+    // also knows its "in" unit: its own index in word mode, its line's in line mode.
+    const words = [];
+    let units = 0;
     lines.forEach((line, li) => {
       if (!line) return;
       const w = m.widths[li];
       const x =
         align === 'center' ? blockX + (m.width - w) / 2 : align === 'right' ? blockX + m.width - w : blockX;
       const baseline = top + m.asc + li * m.pitch;
-      if (mode === 'word') {
-        const re = /\S+/g;
-        let match;
-        while ((match = re.exec(line))) {
-          const before = line.slice(0, match.index);
-          const offset = before ? ctx.measureText(before).width : 0;
-          units.push({ text: match[0], x: x + offset, baseline });
-        }
-      } else {
-        units.push({ text: line, x, baseline });
+      const re = /\S+/g;
+      let match;
+      while ((match = re.exec(line))) {
+        const before = line.slice(0, match.index);
+        const offset = before ? ctx.measureText(before).width : 0;
+        words.push({ text: match[0], x: x + offset, baseline, unit: mode === 'word' ? units++ : units });
       }
+      if (mode !== 'word') units++;
     });
-    units.forEach((u, i) => (u.index = i));
+    words.forEach((w, i) => (w.index = i));
 
-    return { px, font: font(px), tracking: TRACKING * px, pitch: m.pitch, units, width, height, fitted };
+    return { px, font: font(px), tracking: TRACKING * px, pitch: m.pitch, words, units, width, height, fitted };
   },
 
-  // How long the animation takes to land, in seconds at speed 1x.
+  // How long the in takes to land, in seconds at speed 1x.
   animationLength(L) {
-    return L.units.length ? (L.units.length - 1) * STAGGER + SETTLE : 0;
+    return L.units ? (L.units - 1) * STAGGER + SETTLE : 0;
+  },
+
+  // How long the out takes, from the first movement to the last word gone.
+  outLength(L) {
+    return L.words.length ? (L.words.length - 1) * OUT_STAGGER + OUT_CUT_AGE : 0;
   },
 
   // Draws one frame. `t` is style time: seconds since the start, times the speed.
-  draw(ctx, L, t) {
+  // `outAt` is the style time at which the out starts (leave it out for no out).
+  draw(ctx, L, t, { outAt = null } = {}) {
     ctx.fillStyle = this.background;
     ctx.fillRect(0, 0, L.width, L.height);
     ctx.font = L.font;
@@ -123,19 +141,28 @@ export default {
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
 
-    for (const u of L.units) {
-      // The microsecond nudge keeps float rounding from dropping a unit's first frame.
-      const age = t - u.index * STAGGER + 1e-6;
+    const last = L.words.length - 1;
+    for (const w of L.words) {
+      // The microsecond nudges keep float rounding from shifting a frame.
+      const age = t - w.unit * STAGGER + 1e-6;
       if (age < 0) continue;
+
+      let dx = 0;
+      if (outAt !== null) {
+        const outAge = t - (outAt + (last - w.index) * OUT_STAGGER) + 1e-6;
+        if (outAge >= OUT_CUT_AGE) continue;
+        if (outAge > 0) dx = OUT_START * L.px * (Math.exp(outAge / OUT_TAU) - 1);
+      }
+
       const phase = COLOURS.find((p) => age < p.until);
-      const y = u.baseline / L.height;
+      const y = w.baseline / L.height;
       const dy = riseAt(y) * L.pitch * decay(age, RISE_TAU, SETTLE);
       const sy = 1 - (1 - squashAt(y)) * decay(age, unfoldTauAt(y), SETTLE);
       ctx.save();
-      ctx.translate(u.x, u.baseline + dy);
+      ctx.translate(w.x + dx, w.baseline + dy);
       ctx.scale(1, sy);
-      ctx.fillStyle = phase ? phase.colour(u.index) : PALETTE.white;
-      ctx.fillText(u.text, 0, 0);
+      ctx.fillStyle = phase ? phase.colour(w.unit) : PALETTE.white;
+      ctx.fillText(w.text, 0, 0);
       ctx.restore();
     }
   },

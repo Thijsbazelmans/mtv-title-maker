@@ -38,6 +38,7 @@ const DEFAULTS = {
   size: 1,
   length: 4,
   fps: '24',
+  end: 'out',
 };
 
 const STORAGE_KEY = 'mtv-title-maker:v1';
@@ -55,6 +56,7 @@ function loadState() {
     if (!FRAMES[s.frame]) s.frame = DEFAULTS.frame;
     if (!RATES[s.fps]) s.fps = DEFAULTS.fps;
     if (!STYLES.some((x) => x.id === s.style)) s.style = DEFAULTS.style;
+    if (!['out', 'hold'].includes(s.end)) s.end = DEFAULTS.end;
     return s;
   } catch {
     return { ...DEFAULTS };
@@ -104,8 +106,19 @@ function relayout() {
   updateNotes();
 }
 
+// When the out starts (in seconds), timed so the first word leaves on the
+// final frame and that frame is clean black. Null when the title just holds.
+function outStart() {
+  if (state.end !== 'out') return null;
+  const lastFrame = (totalFrames() - 1) / fps();
+  return lastFrame - style().outLength(layout) / state.speed;
+}
+
 function render(targetCtx, seconds) {
-  style().draw(targetCtx, layout, seconds * state.speed);
+  const out = outStart();
+  style().draw(targetCtx, layout, seconds * state.speed, {
+    outAt: out === null ? null : out * state.speed,
+  });
 }
 
 // Show exactly the frames the export will contain.
@@ -168,14 +181,26 @@ function updateNotes() {
     : `${Math.round(state.size * 100)}%`;
 
   const lands = landsAt();
+  const out = outStart();
+  const length = Number(state.length).toFixed(1);
   const note = $('#timing-note');
-  if (lands > state.length + 1e-6) {
-    note.textContent = `The animation needs ${lands.toFixed(1)} s to land. Make the length longer or the speed faster.`;
-    note.classList.add('warn');
+  let text;
+  let warn = false;
+  if (out === null) {
+    warn = lands > state.length + 1e-6;
+    text = warn
+      ? `The animation needs ${lands.toFixed(1)} s to land. Make the length longer or the speed faster.`
+      : `The animation lands at ${lands.toFixed(1)} s, then holds until ${length} s.`;
   } else {
-    note.textContent = `The animation lands at ${lands.toFixed(1)} s, then holds until ${Number(state.length).toFixed(1)} s.`;
-    note.classList.remove('warn');
+    // The last part of the landing is a slow settle, so a little overlap is fine.
+    const needed = lands - 0.6 + (state.length - out);
+    warn = out < lands - 0.6;
+    text = warn
+      ? `No time to hold: the title starts leaving at ${Math.max(0, out).toFixed(1)} s, before it has landed. Make the length at least ${(Math.ceil(needed * 2) / 2).toFixed(1)} s or the speed faster.`
+      : `Lands at ${lands.toFixed(1)} s, holds, then animates out from ${out.toFixed(1)} s. The last frame is black.`;
   }
+  note.textContent = text;
+  note.classList.toggle('warn', warn);
 }
 
 function bindControls() {
@@ -188,7 +213,7 @@ function bindControls() {
   text.value = state.text;
   text.addEventListener('input', () => set({ text: text.value }, false));
 
-  for (const name of ['align', 'mode', 'frame']) {
+  for (const name of ['align', 'mode', 'frame', 'end']) {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
       input.checked = input.value === state[name];
       input.addEventListener('change', () => set({ [name]: input.value }, true));
