@@ -98,7 +98,8 @@ body {
 }
 
 .field { margin-bottom: 20px; }
-.field.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 8px; }
+.field.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field .scale + .note { margin-top: 10px; }
 
 .label {
   display: flex;
