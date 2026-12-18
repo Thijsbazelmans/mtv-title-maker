@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MTV Title Maker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='6' y='8' width='20' height='5' fill='%23EECA16'/%3E%3Crect x='6' y='15' width='14' height='5' fill='%23FF6CF1'/%3E%3Crect x='6' y='22' width='17' height='5' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/host-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <span class="tag">MTV Post</span>
+    <h1>Title Maker</h1>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <div class="field">
+        <label class="label" for="style">Style</label>
+        <select id="style" class="select"></select>
+      </div>
+
+      <div class="field">
+        <label class="label" for="text">Text <span id="line-count" class="hint"></span></label>
+        <textarea id="text" spellcheck="false" placeholder="Type your title. Press Enter for a new line."></textarea>
+        <p class="note">Every Enter starts a new line on screen.</p>
+      </div>
+
+      <div class="field">
+        <div class="label">Align</div>
+        <div class="seg" role="radiogroup" aria-label="Align">
+          <label><input type="radio" name="align" value="left"><span>Left</span></label>
+          <label><input type="radio" name="align" value="center"><span>Center</span></label>
+          <label><input type="radio" name="align" value="right"><span>Right</span></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label">Pop in</div>
+        <div class="seg" role="radiogroup" aria-label="Pop in">
+          <label><input type="radio" name="mode" value="line"><span>Line by line</span></label>
+          <label><input type="radio" name="mode" value="word"><span>Word by word</span></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label">Frame size</div>
+        <div class="seg seg-frames" role="radiogroup" aria-label="Frame size">
+          <label><input type="radio" name="frame" value="16x9"><span><b>16:9</b>1920×1080</span></label>
+          <label><input type="radio" name="frame" value="9x16"><span><b>9:16</b>1080×1920</span></label>
+          <label><input type="radio" name="frame" value="1x1"><span><b>1:1</b>1080×1080</span></label>
+          <label><input type="radio" name="frame" value="4x5"><span><b>4:5</b>1080×1350</span></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="speed">Speed <output id="speed-out" class="hint"></output></label>
+        <input id="speed" type="range" min="0.25" max="3" step="0.05">
+        <div class="scale"><span>Slower</span><button type="button" class="link" data-reset="speed">Reset</button><span>Faster</span></div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="size">Text size <output id="size-out" class="hint"></output></label>
+        <input id="size" type="range" min="0.5" max="1.5" step="0.05">
+        <div class="scale"><span>Smaller</span><button type="button" class="link" data-reset="size">Reset</button><span>Bigger</span></div>
+      </div>
+
+      <div class="field two">
+        <div>
+          <label class="label" for="length">Length (sec)</label>
+          <input id="length" class="input" type="number" min="0.5" max="60" step="0.5">
+        </div>
+        <div>
+          <label class="label" for="fps">Frame rate</label>
+          <select id="fps" class="select">
+            <option value="23.976">23.976</option>
+            <option value="24">24</option>
+            <option value="25">25</option>
+            <option value="29.97">29.97</option>
+            <option value="30">30</option>
+            <option value="50">50</option>
+            <option value="59.94">59.94</option>
+            <option value="60">60</option>
+          </select>
+        </div>
+      </div>
+      <p id="timing-note" class="note"></p>
+    </aside>
+
+    <section class="stage">
+      <div class="viewer"><canvas id="preview" width="1920" height="1080" aria-label="Preview"></canvas></div>
+
+      <div class="transport">
+        <button id="play" type="button" class="btn">Pause</button>
+        <button id="restart" type="button" class="btn">Replay</button>
+        <input id="scrub" type="range" min="0" max="1" step="0.001" aria-label="Scrub">
+        <span id="clock" class="clock"></span>
+        <label class="check"><input id="loop" type="checkbox" checked> Loop</label>
+      </div>
+
+      <div class="exportbar">
+        <button id="export" type="button" class="btn-export">Export MP4</button>
+        <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
+        <span id="export-status" class="status" role="status"></span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
