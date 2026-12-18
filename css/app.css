@@ -248,9 +248,27 @@ input[type='range'] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
 }
 .btn-export:hover { background: var(--ink); color: var(--yellow); }
 .btn-export:disabled { opacity: 0.5; cursor: progress; }
-.btn-export.alt { background: var(--paper); display: flex; flex-direction: column; justify-content: center; line-height: 1; }
-.btn-export.alt small { font: 600 9px var(--mono); letter-spacing: 0.04em; margin-top: 4px; }
-.btn-export.alt:hover { background: var(--ink); color: var(--paper); }
+
+.custom-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.custom-row .seg-custom { flex: 0 0 25%; }
+.custom-row .seg-custom span { font: 800 14px/1.2 var(--sans); padding: 9px 4px; }
+.custom-row .input { flex: 1; min-width: 0; }
+.custom-row .times { font: 800 16px var(--sans); }
+.custom-row.off .input { color: var(--muted); }
+
+.dialog {
+  width: min(460px, calc(100vw - 32px));
+  padding: 22px 24px 24px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+.dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.dialog h2 { margin: 0 0 18px; font: 800 26px/1 var(--sans); text-transform: uppercase; }
+.dialog .seg-frames i { display: block; font-style: normal; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.dialog-actions .btn { height: 52px; padding: 0 20px; }
 .progress { flex: 1; height: 12px; border: 2px solid var(--ink); background: var(--paper); }
 .progress i { display: block; height: 100%; width: 0; background: var(--green); }
 .status { font: 600 11px var(--mono); min-width: 220px; }

@@ -6,25 +6,27 @@
   <title>MTV Title Maker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='6' y='8' width='20' height='5' fill='%23EECA16'/%3E%3Crect x='6' y='15' width='14' height='5' fill='%23FF6CF1'/%3E%3Crect x='6' y='22' width='17' height='5' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/host-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=20261218f">
+  <link rel="stylesheet" href="css/app.css?v=20261218g">
   <!-- Version stamp (?v=): change it on every update in all places, so browsers
        never mix old and new files (GitHub Pages lets them keep each one 10 min). -->
   <script type="importmap">
   {
     "imports": {
-      "./js/app.js": "./js/app.js?v=20261218f",
-      "./js/type.js": "./js/type.js?v=20261218f",
-      "./js/palette.js": "./js/palette.js?v=20261218f",
-      "./js/prores.js": "./js/prores.js?v=20261218f",
-      "./js/styles/index.js": "./js/styles/index.js?v=20261218f",
-      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218f",
-      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218f",
-      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218f",
-      "./vendor/ffmpeg/index.js": "./vendor/ffmpeg/index.js?v=20261218f"
+      "./js/app.js": "./js/app.js?v=20261218g",
+      "./js/type.js": "./js/type.js?v=20261218g",
+      "./js/palette.js": "./js/palette.js?v=20261218g",
+      "./js/prores.js": "./js/prores.js?v=20261218g",
+      "./js/gif.js": "./js/gif.js?v=20261218g",
+      "./js/styles/index.js": "./js/styles/index.js?v=20261218g",
+      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218g",
+      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218g",
+      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218g",
+      "./vendor/ffmpeg/index.js": "./vendor/ffmpeg/index.js?v=20261218g",
+      "./vendor/gifenc.esm.js": "./vendor/gifenc.esm.js?v=20261218g"
     }
   }
   </script>
-  <script type="module" src="js/app.js?v=20261218f"></script>
+  <script type="module" src="js/app.js?v=20261218g"></script>
 </head>
 <body>
   <header class="topbar">
@@ -34,13 +36,20 @@
 
   <main class="layout">
     <aside class="panel">
-      <div class="field">
+      <div class="field" role="radiogroup" aria-label="Frame size">
         <div class="label">Frame size</div>
-        <div class="seg seg-frames" role="radiogroup" aria-label="Frame size">
+        <div class="seg seg-frames">
           <label><input type="radio" name="frame" value="16x9"><span><b>16:9</b>1920×1080</span></label>
           <label><input type="radio" name="frame" value="9x16"><span><b>9:16</b>1080×1920</span></label>
           <label><input type="radio" name="frame" value="1x1"><span><b>1:1</b>1080×1080</span></label>
           <label><input type="radio" name="frame" value="4x5"><span><b>4:5</b>1080×1350</span></label>
+        </div>
+        <div class="custom-row">
+          <div class="seg seg-custom"><label><input type="radio" name="frame" value="custom"><span>Custom</span></label></div>
+          <input id="custom-w" class="input" type="number" min="16" max="4096" step="1" aria-label="Custom width in pixels">
+          <span class="times">×</span>
+          <input id="custom-h" class="input" type="number" min="16" max="4096" step="1" aria-label="Custom height in pixels">
+          <span class="hint">px</span>
         </div>
       </div>
 
@@ -151,13 +160,38 @@
       </div>
 
       <div class="exportbar">
-        <button id="export" type="button" class="btn-export">Export MP4</button>
-        <button id="export-prores" type="button" class="btn-export alt"
-          title="Apple ProRes 4444 .mov with a transparent background, for Premiere, Resolve and After Effects">Export ProRes 4444<small>Transparent .mov</small></button>
+        <button id="export" type="button" class="btn-export">Export / Save</button>
         <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
         <span id="export-status" class="status" role="status"></span>
       </div>
     </section>
   </main>
+
+  <dialog id="export-dialog" class="dialog" aria-labelledby="export-title">
+    <h2 id="export-title">Export / Save</h2>
+    <div class="field">
+      <div class="label">Format</div>
+      <div class="seg seg-frames" role="radiogroup" aria-label="Format">
+        <label><input type="radio" name="format" value="mp4"><span><b>MP4</b>H.264</span></label>
+        <label><input type="radio" name="format" value="prores"><span><b>ProRes 4444</b>Transparent .mov</span></label>
+        <label><input type="radio" name="format" value="gif"><span><b>GIF</b>Loops</span></label>
+      </div>
+      <p id="format-note" class="note"></p>
+    </div>
+    <div class="field">
+      <div class="label">Size</div>
+      <div id="scale-seg" class="seg seg-frames" role="radiogroup" aria-label="Size">
+        <label><input type="radio" name="scale" value="0.25"><span><b>25%</b><i></i></span></label>
+        <label><input type="radio" name="scale" value="0.5"><span><b>50%</b><i></i></span></label>
+        <label><input type="radio" name="scale" value="1"><span><b>100%</b><i></i></span></label>
+        <label><input type="radio" name="scale" value="2"><span><b>200%</b><i></i></span></label>
+      </div>
+      <p id="scale-note" class="note"></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="export-cancel" type="button" class="btn">Cancel</button>
+      <button id="export-go" type="button" class="btn-export">Export</button>
+    </div>
+  </dialog>
 </body>
 </html>

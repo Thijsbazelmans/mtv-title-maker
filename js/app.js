@@ -42,7 +42,15 @@ const DEFAULTS = {
   lineGaps: {}, // per line: { index of the line break above it: thousandths of an em }
   length: 4,
   fps: '24',
+  custom: { w: 1280, h: 720 }, // frame size when frame is 'custom'
+  exportFormat: 'mp4', // 'mp4' | 'prores' | 'gif'
+  exportScale: { mp4: 1, prores: 1, gif: 0.5 }, // remembered per format
 };
+
+const FORMATS = ['mp4', 'prores', 'gif'];
+const SCALES = [0.25, 0.5, 1, 2];
+const CUSTOM_MIN = 16;
+const CUSTOM_MAX = 4096;
 
 const SPACING_STEP = 10; // kerning and line spacing: thousandths of an em per click (Shift: 5x)
 
@@ -63,7 +71,11 @@ function loadState() {
     delete saved.style;
     delete saved.end;
     const s = { ...DEFAULTS, ...saved };
-    if (!FRAMES[s.frame]) s.frame = DEFAULTS.frame;
+    if (!FRAMES[s.frame] && s.frame !== 'custom') s.frame = DEFAULTS.frame;
+    s.custom = { w: clampSide(s.custom?.w, DEFAULTS.custom.w), h: clampSide(s.custom?.h, DEFAULTS.custom.h) };
+    if (!FORMATS.includes(s.exportFormat)) s.exportFormat = DEFAULTS.exportFormat;
+    s.exportScale = { ...DEFAULTS.exportScale, ...(typeof s.exportScale === 'object' ? s.exportScale : {}) };
+    for (const f of FORMATS) if (!SCALES.includes(s.exportScale[f])) s.exportScale[f] = DEFAULTS.exportScale[f];
     if (!RATES[s.fps]) s.fps = DEFAULTS.fps;
     if (s.inStyle !== 'hold' && !findStyle(s.inStyle)) s.inStyle = DEFAULTS.inStyle;
     if (s.outStyle !== 'hold' && !findStyle(s.outStyle)) s.outStyle = DEFAULTS.outStyle;
@@ -72,6 +84,11 @@ function loadState() {
   } catch {
     return { ...DEFAULTS };
   }
+}
+
+function clampSide(v, fallback) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(CUSTOM_MAX, Math.max(CUSTOM_MIN, n)) : fallback;
 }
 
 function saveState() {
@@ -101,13 +118,20 @@ const landsAt = () => (inStyle() ? inStyle().in.length(layout, state.mode) / sta
 
 // ---- Layout + drawing ------------------------------------------------------
 
-function relayout() {
-  const { w, h } = FRAMES[state.frame];
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  layout = typeset(ctx, {
+const frameSize = () => (state.frame === 'custom' ? state.custom : FRAMES[state.frame]);
+
+// Pixel size of an export: the frame size times the chosen scale. H.264 needs even
+// sides, so MP4 rounds to the nearest even number.
+function exportSize(format = state.exportFormat, scale = state.exportScale[format]) {
+  const { w, h } = frameSize();
+  const side = (v) => (format === 'mp4' ? Math.max(2, Math.round((v * scale) / 2) * 2) : Math.max(1, Math.round(v * scale)));
+  return { w: side(w), h: side(h) };
+}
+
+// The title set for a frame of w x h. Every style works in fractions of the frame
+// and of the type size, so an export at another size is the same title, re-set.
+function makeLayout(targetCtx, w, h) {
+  return typeset(targetCtx, {
     text: state.text,
     align: state.align,
     width: w,
@@ -118,21 +142,32 @@ function relayout() {
     kerns: state.kerns,
     lineGaps: state.lineGaps,
   });
+}
+
+function relayout() {
+  const { w, h } = frameSize();
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  layout = makeLayout(ctx, w, h);
   updateNotes();
 }
 
 // When the out starts (in seconds), timed so the last word is gone on the
 // final frame and that frame is clean black. Null when the title just holds.
-function outStart() {
+// `frames` and `rate` are the export's (a GIF may run at half the frame rate), so
+// its own last frame is the empty one.
+function outStart(L = layout, frames = totalFrames(), rate = fps()) {
   const out = outStyle();
   if (!out) return null;
-  const lastFrame = (totalFrames() - 1) / fps();
-  return lastFrame - out.out.length(layout, state.mode) / state.speed;
+  const lastFrame = (frames - 1) / rate;
+  return lastFrame - out.out.length(L, state.mode) / state.speed;
 }
 
-function render(targetCtx, seconds, transparent = false) {
-  const out = outStart();
-  drawFrame(targetCtx, layout, seconds * state.speed, {
+function render(targetCtx, seconds, { L = layout, transparent = false, frames, rate } = {}) {
+  const out = outStart(L, frames, rate);
+  drawFrame(targetCtx, L, seconds * state.speed, {
     inStyle: inStyle(),
     outStyle: outStyle(),
     outAt: out === null ? null : out * state.speed,
@@ -201,6 +236,7 @@ function updateClock(frame) {
 }
 
 function updateNotes() {
+  $('.custom-row').classList.toggle('off', state.frame !== 'custom');
   const lines = state.text.split(/\r?\n/).filter((l) => l.trim()).length;
   $('#line-count').textContent = `${lines} line${lines === 1 ? '' : 's'}`;
   $('#speed-out').textContent = `${Number(state.speed).toFixed(2)}×`;
@@ -509,8 +545,24 @@ function bindControls() {
     time = Number(e.target.value) / fps();
   });
 
-  $('#export').addEventListener('click', exportMp4);
-  $('#export-prores').addEventListener('click', exportProRes);
+  // Custom frame size: typing in the boxes picks Custom.
+  for (const key of ['w', 'h']) {
+    const el = $(`#custom-${key}`);
+    el.value = state.custom[key];
+    el.addEventListener('focus', () => {
+      if (state.frame !== 'custom') {
+        $('input[name="frame"][value="custom"]').checked = true;
+        set({ frame: 'custom' }, true);
+      }
+    });
+    el.addEventListener('change', () => {
+      const v = clampSide(el.value, state.custom[key]);
+      el.value = v;
+      set({ custom: { ...state.custom, [key]: v } }, true);
+    });
+  }
+
+  bindExportDialog();
 
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) {
@@ -529,7 +581,7 @@ function set(patch, replay) {
 
 // ---- Export ----------------------------------------------------------------
 
-function fileName(ending) {
+function fileName(ending, size) {
   const first = state.text.split(/\r?\n/).find((l) => l.trim()) || 'title';
   const slug =
     first
@@ -540,7 +592,10 @@ function fileName(ending) {
       .slice(0, 32) || 'title';
   const name = (s) => (s ? s.name.replace(/\s+/g, '') : 'Hold');
   const styleName = outStyle() ? `${name(inStyle())}-${name(outStyle())}` : name(inStyle());
-  return `MTV_${styleName}_${state.frame}_${state.fps.replace('.', '')}fps_${slug}${ending}`;
+  const base = frameSize();
+  const frame = state.frame === 'custom' ? `${base.w}x${base.h}` : state.frame;
+  const scaled = size && (size.w !== base.w || size.h !== base.h) ? `_${size.w}x${size.h}` : '';
+  return `MTV_${styleName}_${frame}${scaled}_${size?.fps || state.fps}fps_${slug}${ending}`;
 }
 
 function setStatus(text, isError = false) {
@@ -567,7 +622,6 @@ function beginExport() {
   exporting = true;
   document.body.classList.add('busy');
   $('#export').disabled = true;
-  $('#export-prores').disabled = true;
   setProgress(0);
   setStatus('Preparing…');
 }
@@ -576,7 +630,67 @@ function endExport() {
   exporting = false;
   document.body.classList.remove('busy');
   $('#export').disabled = false;
-  $('#export-prores').disabled = false;
+}
+
+// Shows the frame being exported in the preview, scaled to fit, on black.
+function showExportFrame(out) {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(out, 0, 0, canvas.width, canvas.height);
+}
+
+// ---- Export dialog ---------------------------------------------------------
+
+const FORMAT_NOTES = {
+  mp4: 'H.264 on black, Rec.709. For review, social and most players.',
+  prores:
+    'Apple ProRes 4444 with a transparent background, for Premiere, Resolve and After Effects. The first export downloads a 32 MB encoder.',
+  gif: 'On black, loops forever. GIFs play at up to 30 fps: 48 and 60 fps titles export at 24 and 30. Big GIFs get heavy; 25–50% is usually plenty.',
+};
+
+function bindExportDialog() {
+  const dialog = $('#export-dialog');
+  const sync = () => {
+    const format = state.exportFormat;
+    for (const input of document.querySelectorAll('input[name="format"]')) input.checked = input.value === format;
+    for (const input of document.querySelectorAll('input[name="scale"]')) {
+      const scale = Number(input.value);
+      const { w, h } = exportSize(format, scale);
+      input.checked = scale === state.exportScale[format];
+      input.nextElementSibling.querySelector('i').textContent = `${w}×${h}`;
+    }
+    $('#format-note').textContent = FORMAT_NOTES[format];
+    const { w, h } = exportSize();
+    const base = frameSize();
+    $('#scale-note').textContent =
+      format === 'mp4' && (w !== Math.round(base.w * state.exportScale.mp4) || h !== Math.round(base.h * state.exportScale.mp4))
+        ? `MP4 needs even sides, so this exports at ${w}×${h}.`
+        : '';
+  };
+  for (const input of document.querySelectorAll('input[name="format"]')) {
+    input.addEventListener('change', () => {
+      state.exportFormat = input.value;
+      saveState();
+      sync();
+    });
+  }
+  for (const input of document.querySelectorAll('input[name="scale"]')) {
+    input.addEventListener('change', () => {
+      state.exportScale = { ...state.exportScale, [state.exportFormat]: Number(input.value) };
+      saveState();
+      sync();
+    });
+  }
+  $('#export').addEventListener('click', () => {
+    if (exporting) return;
+    sync();
+    dialog.showModal();
+  });
+  $('#export-cancel').addEventListener('click', () => dialog.close());
+  $('#export-go').addEventListener('click', () => {
+    dialog.close();
+    ({ mp4: exportMp4, prores: exportProRes, gif: exportGif })[state.exportFormat]();
+  });
 }
 
 function saveFile(bytes, type, name) {
@@ -598,7 +712,7 @@ async function exportMp4() {
     return;
   }
 
-  const { w, h } = FRAMES[state.frame];
+  const { w, h } = exportSize('mp4');
   const [num, den] = fpsFraction();
   const rate = num / den;
   const frames = totalFrames();
@@ -613,6 +727,7 @@ async function exportMp4() {
     out.width = w;
     out.height = h;
     const outCtx = out.getContext('2d', { alpha: false, willReadFrequently: true });
+    const L = makeLayout(outCtx, w, h);
 
     const output = new Output({
       format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
@@ -629,8 +744,8 @@ async function exportMp4() {
 
     for (let i = 0; i < frames; i++) {
       const t = (i * den) / num;
-      render(outCtx, t);
-      ctx.drawImage(out, 0, 0); // show the export as it renders
+      render(outCtx, t, { L });
+      showExportFrame(out); // show the export as it renders
       // Hand the encoder raw pixels tagged as Rec.709, so the file is flagged
       // 1-1-1 at video levels like any other broadcast deliverable.
       const sample = new VideoSample(outCtx.getImageData(0, 0, w, h).data, {
@@ -654,7 +769,7 @@ async function exportMp4() {
     await output.finalize();
     setProgress(1);
 
-    saveFile(output.target.buffer, 'video/mp4', fileName('.mp4'));
+    saveFile(output.target.buffer, 'video/mp4', fileName('.mp4', { w, h }));
   } catch (err) {
     console.error(err);
     setStatus(err.message || 'Export failed.', true);
@@ -667,7 +782,7 @@ async function exportMp4() {
 // The encoder (FFmpeg in WebAssembly) loads on the first use.
 async function exportProRes() {
   if (exporting) return;
-  const { w, h } = FRAMES[state.frame];
+  const { w, h } = exportSize('prores');
   const [num, den] = fpsFraction();
   const frames = totalFrames();
 
@@ -679,6 +794,7 @@ async function exportProRes() {
     out.width = w;
     out.height = h;
     const outCtx = out.getContext('2d');
+    const L = makeLayout(outCtx, w, h);
 
     // One bar for all of it: loading 0–10%, drawing 10–30%, encoding 30–100%.
     let last = 0;
@@ -702,17 +818,66 @@ async function exportProRes() {
       canvas: out,
       frames,
       rate: [num, den],
-      draw: (i) => render(outCtx, (i * den) / num, true),
-      onFrame: () => {
-        // Show the export as it renders, on black like the preview.
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(out, 0, 0);
-      },
+      draw: (i) => render(outCtx, (i * den) / num, { L, transparent: true }),
+      onFrame: () => showExportFrame(out), // on black, like the preview
       onProgress,
     });
     setProgress(1);
-    saveFile(mov, 'video/quicktime', fileName('_ProRes4444.mov'));
+    saveFile(mov, 'video/quicktime', fileName('_ProRes4444.mov', { w, h }));
+  } catch (err) {
+    console.error(err);
+    setStatus(err.message || 'Export failed.', true);
+  } finally {
+    endExport();
+  }
+}
+
+// Animated GIF on black, looping. GIF stores delays in hundredths of a second and
+// browsers slow down anything faster than 50 fps, so 48 and 60 fps titles export
+// at half the rate.
+async function exportGif() {
+  if (exporting) return;
+  const { w, h } = exportSize('gif');
+  const [num, den] = fpsFraction();
+  const half = num / den > 30 ? 2 : 1;
+  const rate = num / den / half;
+  const frames = Math.max(1, Math.round(state.length * rate));
+  // Delays that add up exactly to the length: 24 fps = 4, 4, 5, 4, 4, 4 ...
+  const at = (i) => Math.round((i * 100) / rate);
+  const delays = Array.from({ length: frames }, (_, i) => at(i + 1) - at(i));
+
+  beginExport();
+  try {
+    const { encodeGif } = await import('./gif.js');
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const outCtx = out.getContext('2d', { alpha: false, willReadFrequently: true });
+    const L = makeLayout(outCtx, w, h);
+    let last = 0;
+    const bytes = await encodeGif({
+      ctx: outCtx,
+      width: w,
+      height: h,
+      frames,
+      delays,
+      draw: (i) => {
+        render(outCtx, i / rate, { L, frames, rate });
+        showExportFrame(out);
+      },
+      onProgress: (done, total) => {
+        setProgress(done / total);
+        const now = performance.now();
+        if (now - last > 100 || done === total) {
+          last = now;
+          setStatus(`Rendering GIF frame ${done} of ${total}…`);
+        }
+      },
+      yieldToBrowser,
+    });
+    setProgress(1);
+    const fpsLabel = String(Math.round(rate * 100) / 100);
+    saveFile(bytes, 'image/gif', fileName('.gif', { w, h, fps: fpsLabel }));
   } catch (err) {
     console.error(err);
     setStatus(err.message || 'Export failed.', true);
