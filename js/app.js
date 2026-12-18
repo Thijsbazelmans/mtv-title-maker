@@ -20,15 +20,11 @@ const FRAMES = {
   '4x5': { w: 1080, h: 1350 },
 };
 
-// Frame rates as exact fractions, so 23.976 really is 24000/1001.
+// Frame rates as [numerator, denominator], so a fractional rate could be added later.
 const RATES = {
-  '23.976': [24000, 1001],
   '24': [24, 1],
-  '25': [25, 1],
-  '29.97': [30000, 1001],
   '30': [30, 1],
-  '50': [50, 1],
-  '59.94': [60000, 1001],
+  '48': [48, 1],
   '60': [60, 1],
 };
 
@@ -41,7 +37,7 @@ const DEFAULTS = {
   speed: 1,
   size: 1,
   length: 4,
-  fps: '23.976',
+  fps: '24',
 };
 
 const STORAGE_KEY = 'mtv-title-maker:v1';
