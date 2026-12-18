@@ -130,13 +130,14 @@ function outStart() {
   return lastFrame - out.out.length(layout, state.mode) / state.speed;
 }
 
-function render(targetCtx, seconds) {
+function render(targetCtx, seconds, transparent = false) {
   const out = outStart();
   drawFrame(targetCtx, layout, seconds * state.speed, {
     inStyle: inStyle(),
     outStyle: outStyle(),
     outAt: out === null ? null : out * state.speed,
     mode: state.mode,
+    transparent,
   });
 }
 
@@ -509,6 +510,7 @@ function bindControls() {
   });
 
   $('#export').addEventListener('click', exportMp4);
+  $('#export-prores').addEventListener('click', exportProRes);
 
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) {
@@ -527,7 +529,7 @@ function set(patch, replay) {
 
 // ---- Export ----------------------------------------------------------------
 
-function fileName() {
+function fileName(ending) {
   const first = state.text.split(/\r?\n/).find((l) => l.trim()) || 'title';
   const slug =
     first
@@ -538,7 +540,7 @@ function fileName() {
       .slice(0, 32) || 'title';
   const name = (s) => (s ? s.name.replace(/\s+/g, '') : 'Hold');
   const styleName = outStyle() ? `${name(inStyle())}-${name(outStyle())}` : name(inStyle());
-  return `MTV_${styleName}_${state.frame}_${state.fps.replace('.', '')}fps_${slug}.mp4`;
+  return `MTV_${styleName}_${state.frame}_${state.fps.replace('.', '')}fps_${slug}${ending}`;
 }
 
 function setStatus(text, isError = false) {
@@ -561,6 +563,34 @@ function yieldToBrowser() {
   });
 }
 
+function beginExport() {
+  exporting = true;
+  document.body.classList.add('busy');
+  $('#export').disabled = true;
+  $('#export-prores').disabled = true;
+  setProgress(0);
+  setStatus('Preparing…');
+}
+
+function endExport() {
+  exporting = false;
+  document.body.classList.remove('busy');
+  $('#export').disabled = false;
+  $('#export-prores').disabled = false;
+}
+
+function saveFile(bytes, type, name) {
+  const blob = new Blob([bytes], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  setStatus(`Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB)`);
+}
+
 async function exportMp4() {
   if (exporting) return;
   if (!('VideoEncoder' in window)) {
@@ -573,11 +603,7 @@ async function exportMp4() {
   const rate = num / den;
   const frames = totalFrames();
 
-  exporting = true;
-  document.body.classList.add('busy');
-  $('#export').disabled = true;
-  setProgress(0);
-  setStatus('Preparing…');
+  beginExport();
 
   try {
     const ok = await canEncodeVideo('avc', { width: w, height: h, bitrate: QUALITY_VERY_HIGH });
@@ -628,22 +654,70 @@ async function exportMp4() {
     await output.finalize();
     setProgress(1);
 
-    const blob = new Blob([output.target.buffer], { type: 'video/mp4' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = fileName();
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-    setStatus(`Saved ${a.download} (${(blob.size / 1e6).toFixed(1)} MB)`);
+    saveFile(output.target.buffer, 'video/mp4', fileName('.mp4'));
   } catch (err) {
     console.error(err);
     setStatus(err.message || 'Export failed.', true);
   } finally {
-    exporting = false;
-    document.body.classList.remove('busy');
-    $('#export').disabled = false;
+    endExport();
+  }
+}
+
+// Apple ProRes 4444 .mov with a transparent background, for editing timelines.
+// The encoder (FFmpeg in WebAssembly) loads on the first use.
+async function exportProRes() {
+  if (exporting) return;
+  const { w, h } = FRAMES[state.frame];
+  const [num, den] = fpsFraction();
+  const frames = totalFrames();
+
+  beginExport();
+  setStatus('Loading the ProRes encoder…');
+  try {
+    const { encodeProRes } = await import('./prores.js');
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const outCtx = out.getContext('2d');
+
+    // One bar for all of it: loading 0–10%, drawing 10–30%, encoding 30–100%.
+    let last = 0;
+    const onProgress = (stage, done, total) => {
+      const now = performance.now();
+      if (now - last < 100 && done < total) return;
+      last = now;
+      if (stage === 'load') {
+        setProgress(0.1 * done);
+        setStatus(`Loading the ProRes encoder (32 MB, first time only)… ${Math.round(done * 100)}%`);
+      } else if (stage === 'draw') {
+        setProgress(0.1 + (0.2 * done) / total);
+        setStatus(`Drawing frame ${done} of ${total}…`);
+      } else {
+        setProgress(0.3 + (0.7 * done) / total);
+        setStatus(`Encoding ProRes 4444: frame ${done} of ${total}…`);
+      }
+    };
+
+    const mov = await encodeProRes({
+      canvas: out,
+      frames,
+      rate: [num, den],
+      draw: (i) => render(outCtx, (i * den) / num, true),
+      onFrame: () => {
+        // Show the export as it renders, on black like the preview.
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(out, 0, 0);
+      },
+      onProgress,
+    });
+    setProgress(1);
+    saveFile(mov, 'video/quicktime', fileName('_ProRes4444.mov'));
+  } catch (err) {
+    console.error(err);
+    setStatus(err.message || 'Export failed.', true);
+  } finally {
+    endExport();
   }
 }
 

@@ -6,23 +6,25 @@
   <title>MTV Title Maker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='6' y='8' width='20' height='5' fill='%23EECA16'/%3E%3Crect x='6' y='15' width='14' height='5' fill='%23FF6CF1'/%3E%3Crect x='6' y='22' width='17' height='5' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/host-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=20261218e">
+  <link rel="stylesheet" href="css/app.css?v=20261218f">
   <!-- Version stamp (?v=): change it on every update in all places, so browsers
        never mix old and new files (GitHub Pages lets them keep each one 10 min). -->
   <script type="importmap">
   {
     "imports": {
-      "./js/app.js": "./js/app.js?v=20261218e",
-      "./js/type.js": "./js/type.js?v=20261218e",
-      "./js/palette.js": "./js/palette.js?v=20261218e",
-      "./js/styles/index.js": "./js/styles/index.js?v=20261218e",
-      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218e",
-      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218e",
-      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218e"
+      "./js/app.js": "./js/app.js?v=20261218f",
+      "./js/type.js": "./js/type.js?v=20261218f",
+      "./js/palette.js": "./js/palette.js?v=20261218f",
+      "./js/prores.js": "./js/prores.js?v=20261218f",
+      "./js/styles/index.js": "./js/styles/index.js?v=20261218f",
+      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218f",
+      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218f",
+      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218f",
+      "./vendor/ffmpeg/index.js": "./vendor/ffmpeg/index.js?v=20261218f"
     }
   }
   </script>
-  <script type="module" src="js/app.js?v=20261218e"></script>
+  <script type="module" src="js/app.js?v=20261218f"></script>
 </head>
 <body>
   <header class="topbar">
@@ -150,6 +152,8 @@
 
       <div class="exportbar">
         <button id="export" type="button" class="btn-export">Export MP4</button>
+        <button id="export-prores" type="button" class="btn-export alt"
+          title="Apple ProRes 4444 .mov with a transparent background, for Premiere, Resolve and After Effects">Export ProRes 4444<small>Transparent .mov</small></button>
         <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
         <span id="export-status" class="status" role="status"></span>
       </div>

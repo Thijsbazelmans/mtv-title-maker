@@ -17,12 +17,17 @@ export const findStyle = (id) => STYLES.find((s) => s.id === id) || null;
 
 // Draws one frame. `t` is style time (seconds times the speed); `outAt` is the
 // style time the out starts, or null to hold to the end. A null inStyle means
-// the title is on screen from the first frame.
-export function drawFrame(ctx, L, t, { inStyle, outStyle, outAt, mode }) {
+// the title is on screen from the first frame. `transparent` leaves the
+// background empty (for the ProRes 4444 export) instead of black.
+export function drawFrame(ctx, L, t, { inStyle, outStyle, outAt, mode, transparent = false }) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = BACKGROUND;
-  ctx.fillRect(0, 0, L.width, L.height);
+  if (transparent) {
+    ctx.clearRect(0, 0, L.width, L.height);
+  } else {
+    ctx.fillStyle = BACKGROUND;
+    ctx.fillRect(0, 0, L.width, L.height);
+  }
   ctx.font = L.font;
   ctx.letterSpacing = `${L.tracking}px`;
   ctx.textBaseline = 'alphabetic';
