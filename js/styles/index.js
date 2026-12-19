@@ -10,8 +10,12 @@ import { PALETTE } from '../palette.js';
 import { BACKGROUND, fillWord } from '../type.js';
 import { colorCoin, whiteCoin, circleSwipe } from './coin.js';
 import { wordPan } from './word-pan.js';
+import { colorPop, whitePop, appear, drawDots } from './dots.js';
 
-export const STYLES = [colorCoin, whiteCoin, circleSwipe, wordPan];
+// Grotesk styles move whole words; Display styles (face: 'display') move dots.
+export const STYLES = [colorCoin, whiteCoin, circleSwipe, wordPan, colorPop, whitePop, appear];
+
+export const stylesFor = (face) => STYLES.filter((s) => (s.face || 'grotesk') === face);
 
 export const findStyle = (id) => STYLES.find((s) => s.id === id) || null;
 
@@ -27,6 +31,11 @@ export function drawFrame(ctx, L, t, { inStyle, outStyle, outAt, mode, transpare
   } else {
     ctx.fillStyle = BACKGROUND;
     ctx.fillRect(0, 0, L.width, L.height);
+  }
+  if (L.face === 'display') {
+    drawDots(ctx, L, t, { inStyle, outStyle, outAt, mode, transparent });
+    ctx.restore();
+    return;
   }
   ctx.font = L.font;
   ctx.letterSpacing = `${L.tracking}px`;

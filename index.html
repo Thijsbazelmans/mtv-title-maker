@@ -6,27 +6,29 @@
   <title>MTV Title Maker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='6' y='8' width='20' height='5' fill='%23EECA16'/%3E%3Crect x='6' y='15' width='14' height='5' fill='%23FF6CF1'/%3E%3Crect x='6' y='22' width='17' height='5' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/host-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css?v=20261218g">
+  <link rel="stylesheet" href="css/app.css?v=20261218h">
   <!-- Version stamp (?v=): change it on every update in all places, so browsers
        never mix old and new files (GitHub Pages lets them keep each one 10 min). -->
   <script type="importmap">
   {
     "imports": {
-      "./js/app.js": "./js/app.js?v=20261218g",
-      "./js/type.js": "./js/type.js?v=20261218g",
-      "./js/palette.js": "./js/palette.js?v=20261218g",
-      "./js/prores.js": "./js/prores.js?v=20261218g",
-      "./js/gif.js": "./js/gif.js?v=20261218g",
-      "./js/styles/index.js": "./js/styles/index.js?v=20261218g",
-      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218g",
-      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218g",
-      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218g",
-      "./vendor/ffmpeg/index.js": "./vendor/ffmpeg/index.js?v=20261218g",
-      "./vendor/gifenc.esm.js": "./vendor/gifenc.esm.js?v=20261218g"
+      "./js/app.js": "./js/app.js?v=20261218h",
+      "./js/type.js": "./js/type.js?v=20261218h",
+      "./js/palette.js": "./js/palette.js?v=20261218h",
+      "./js/prores.js": "./js/prores.js?v=20261218h",
+      "./js/gif.js": "./js/gif.js?v=20261218h",
+      "./js/display-type.js": "./js/display-type.js?v=20261218h",
+      "./js/styles/index.js": "./js/styles/index.js?v=20261218h",
+      "./js/styles/coin.js": "./js/styles/coin.js?v=20261218h",
+      "./js/styles/word-pan.js": "./js/styles/word-pan.js?v=20261218h",
+      "./js/styles/dots.js": "./js/styles/dots.js?v=20261218h",
+      "./vendor/mediabunny.min.mjs": "./vendor/mediabunny.min.mjs?v=20261218h",
+      "./vendor/ffmpeg/index.js": "./vendor/ffmpeg/index.js?v=20261218h",
+      "./vendor/gifenc.esm.js": "./vendor/gifenc.esm.js?v=20261218h"
     }
   }
   </script>
-  <script type="module" src="js/app.js?v=20261218g"></script>
+  <script type="module" src="js/app.js?v=20261218h"></script>
 </head>
 <body>
   <header class="topbar">
@@ -36,6 +38,14 @@
 
   <main class="layout">
     <aside class="panel">
+      <div class="field">
+        <div class="label">Typeface</div>
+        <div class="seg seg-face" role="radiogroup" aria-label="Typeface">
+          <label><input type="radio" name="typeface" value="grotesk"><span id="face-grotesk"><b>Grotesk</b></span></label>
+          <label><input type="radio" name="typeface" value="display"><span id="face-display"><b class="sr">Display</b></span></label>
+        </div>
+      </div>
+
       <div class="field" role="radiogroup" aria-label="Frame size">
         <div class="label">Frame size</div>
         <div class="seg seg-frames">
@@ -83,7 +93,8 @@
       <div class="field">
         <label class="label" for="text">Text <span id="line-count" class="hint"></span></label>
         <textarea id="text" spellcheck="false" placeholder="Type your title. Press Enter for a new line."></textarea>
-        <p class="note">Every Enter starts a new line on screen.</p>
+        <p class="note">Every Enter starts a new line on screen.<span class="display-only"> Display sets everything in capitals.</span></p>
+        <p id="glyph-note" class="note warn" hidden></p>
         <div class="kern" aria-label="Kerning">
           <span class="kern-title">Kern</span>
           <span id="kern-pair" class="kern-pair"></span>
@@ -123,6 +134,7 @@
       <div class="field" id="mode-field">
         <div class="label">Animate by</div>
         <div class="seg" role="radiogroup" aria-label="Animate by">
+          <label class="display-only"><input type="radio" name="mode" value="letter"><span>Letter by letter</span></label>
           <label><input type="radio" name="mode" value="line"><span>Line by line</span></label>
           <label><input type="radio" name="mode" value="word"><span>Word by word</span></label>
         </div>

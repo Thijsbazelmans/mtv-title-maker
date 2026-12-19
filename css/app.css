@@ -156,6 +156,15 @@ textarea:focus, .input:focus, .select:focus { outline: 3px solid var(--yellow); 
 #mode-field.off .seg { opacity: 0.4; pointer-events: none; }
 .seg-frames b { display: block; font: 800 16px/1.2 var(--sans); }
 
+/* Typeface switch: each button shows its own face. */
+.seg-face span { display: flex; align-items: center; justify-content: center; height: 48px; padding: 0 8px; }
+.seg-face b { font: 800 20px/1 var(--sans); text-transform: uppercase; letter-spacing: -0.02em; }
+.seg-face .face-word { display: block; height: 22px; width: auto; }
+.seg-face .face-word .hole { fill: var(--paper); }
+.seg-face input:checked + span .face-word .hole { fill: var(--ink); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body:not(.face-display) .display-only { display: none; }
+
 input[type='range'] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
 .scale { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
 .link {
@@ -238,6 +247,8 @@ input[type='range'] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
 .check input { accent-color: var(--ink); }
 
 .btn-export {
+  flex: none;
+  white-space: nowrap;
   height: 52px;
   padding: 0 26px;
   border: 2px solid var(--ink);
@@ -282,3 +293,4 @@ body.busy .panel, body.busy .transport { pointer-events: none; opacity: 0.55; }
   .viewer { min-height: 50vh; }
   .transport, .exportbar { flex-wrap: wrap; }
 }
+body:not(.face-display) .seg .display-only + label span { border-left: 0; }

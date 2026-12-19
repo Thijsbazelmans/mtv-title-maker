@@ -7,8 +7,9 @@ import {
   QUALITY_VERY_HIGH,
   canEncodeVideo,
 } from '../vendor/mediabunny.min.mjs';
-import { STYLES, findStyle, drawFrame } from './styles/index.js';
+import { stylesFor, findStyle, drawFrame } from './styles/index.js';
 import { typeset } from './type.js';
+import { typesetDisplay, missingGlyphs, glyphFor } from './display-type.js';
 
 // ---- Options ---------------------------------------------------------------
 
@@ -27,19 +28,43 @@ const RATES = {
   '60': [60, 1],
 };
 
+// Settings each typeface keeps for itself: switching between Grotesk and
+// Display brings back what was set there last. Everything else is shared.
+const FACE_KEYS = ['inStyle', 'outStyle', 'mode', 'size', 'tracking', 'leading', 'kerns', 'lineGaps'];
+const FACE_DEFAULTS = {
+  grotesk: {
+    inStyle: 'color-coin', // or 'hold'
+    outStyle: 'word-pan', // or 'hold'
+    mode: 'line',
+    size: 1,
+    tracking: 0, // thousandths of an em, on top of the house tracking
+    leading: 1, // times the house line spacing
+    kerns: {}, // per gap in the text: { index of the character after the gap: thousandths of an em }
+    lineGaps: {}, // per line: { index of the line break above it: thousandths of an em }
+  },
+  display: {
+    inStyle: 'color-pop',
+    outStyle: 'color-pop',
+    mode: 'letter',
+    size: 1,
+    tracking: 0, // Display: 200 = one dot column
+    leading: 1,
+    kerns: {},
+    lineGaps: {},
+  },
+};
+const MODES = { grotesk: ['line', 'word'], display: ['letter', 'word', 'line'] };
+// Letter spacing slider range per typeface.
+const TRACKING_RANGE = { grotesk: { min: -60, max: 60, step: 1 }, display: { min: -100, max: 200, step: 5 } };
+
 const DEFAULTS = {
-  inStyle: 'color-coin', // or 'hold'
-  outStyle: 'word-pan', // or 'hold'
+  typeface: 'grotesk', // or 'display'
+  faces: {}, // the other typeface's own settings, while it isn't in use
+  ...FACE_DEFAULTS.grotesk,
   text: 'Fake is real\nMike Teevee\nTitle Maker',
   align: 'left',
-  mode: 'line',
   frame: '16x9',
   speed: 1,
-  size: 1,
-  tracking: 0, // thousandths of an em, on top of the house tracking
-  leading: 1, // times the house line spacing
-  kerns: {}, // per gap in the text: { index of the character after the gap: thousandths of an em }
-  lineGaps: {}, // per line: { index of the line break above it: thousandths of an em }
   length: 4,
   fps: '24',
   custom: { w: 1280, h: 720 }, // frame size when frame is 'custom'
@@ -77,13 +102,28 @@ function loadState() {
     s.exportScale = { ...DEFAULTS.exportScale, ...(typeof s.exportScale === 'object' ? s.exportScale : {}) };
     for (const f of FORMATS) if (!SCALES.includes(s.exportScale[f])) s.exportScale[f] = DEFAULTS.exportScale[f];
     if (!RATES[s.fps]) s.fps = DEFAULTS.fps;
-    if (s.inStyle !== 'hold' && !findStyle(s.inStyle)) s.inStyle = DEFAULTS.inStyle;
-    if (s.outStyle !== 'hold' && !findStyle(s.outStyle)) s.outStyle = DEFAULTS.outStyle;
-    for (const key of ['kerns', 'lineGaps']) if (!s[key] || typeof s[key] !== 'object') s[key] = {};
+    if (!FACE_DEFAULTS[s.typeface]) s.typeface = DEFAULTS.typeface;
+    Object.assign(s, cleanFace(s.typeface, s));
+    s.faces = s.faces && typeof s.faces === 'object' ? s.faces : {};
+    delete s.faces[s.typeface];
     return s;
   } catch {
     return { ...DEFAULTS };
   }
+}
+
+// A typeface's own settings, checked: unknown styles or modes fall back to its defaults.
+function cleanFace(face, saved = {}) {
+  const d = FACE_DEFAULTS[face];
+  const f = {};
+  for (const k of FACE_KEYS) f[k] = saved && saved[k] !== undefined ? saved[k] : d[k];
+  const ok = (id) => id === 'hold' || stylesFor(face).some((st) => st.id === id);
+  if (!ok(f.inStyle)) f.inStyle = d.inStyle;
+  if (!ok(f.outStyle)) f.outStyle = d.outStyle;
+  if (!MODES[face].includes(f.mode)) f.mode = d.mode;
+  for (const k of ['size', 'tracking', 'leading']) if (!Number.isFinite(Number(f[k]))) f[k] = d[k];
+  for (const k of ['kerns', 'lineGaps']) if (!f[k] || typeof f[k] !== 'object') f[k] = {};
+  return f;
 }
 
 function clampSide(v, fallback) {
@@ -101,7 +141,10 @@ function saveState() {
 
 const $ = (sel) => document.querySelector(sel);
 const canvas = $('#preview');
-const ctx = canvas.getContext('2d', { alpha: false });
+// Canvases keep their alpha channel (and are filled black): on an opaque canvas
+// some browsers smooth text with coloured subpixel fringes, which show as
+// blue and orange edges and hairlines where letters overlap.
+const ctx = canvas.getContext('2d');
 
 let layout = null;
 let playing = true;
@@ -109,7 +152,7 @@ let startedAt = performance.now();
 let time = 0; // seconds into the title
 let exporting = false;
 
-const inStyle = () => (state.inStyle === 'hold' ? null : findStyle(state.inStyle) || STYLES[0]);
+const inStyle = () => (state.inStyle === 'hold' ? null : findStyle(state.inStyle) || stylesFor(state.typeface)[0]);
 const outStyle = () => (state.outStyle === 'hold' ? null : findStyle(state.outStyle));
 const fpsFraction = () => RATES[state.fps];
 const fps = () => fpsFraction()[0] / fpsFraction()[1];
@@ -131,7 +174,8 @@ function exportSize(format = state.exportFormat, scale = state.exportScale[forma
 // The title set for a frame of w x h. Every style works in fractions of the frame
 // and of the type size, so an export at another size is the same title, re-set.
 function makeLayout(targetCtx, w, h) {
-  return typeset(targetCtx, {
+  const set = state.typeface === 'display' ? (o) => typesetDisplay(o) : (o) => typeset(targetCtx, o);
+  return set({
     text: state.text,
     align: state.align,
     width: w,
@@ -246,14 +290,23 @@ function updateNotes() {
   $('#tracking-out').textContent = signed(state.tracking);
   $('#leading-out').textContent = `${Math.round(state.leading * 100)}%`;
 
-  // "Animate by" only matters to the coin styles; Word Pan always goes word by word.
+  // "Animate by" only matters to the coin styles and Appear; Word Pan always goes
+  // word by word and the pops go dot by dot.
   const moving = [inStyle(), outStyle()].filter(Boolean);
   const usesMode = moving.some((s) => s.usesMode);
   $('#mode-field').classList.toggle('off', !usesMode);
   $('#mode-note').hidden = usesMode;
-  $('#mode-note').textContent = moving.length
-    ? 'Word Pan always moves word by word.'
-    : 'Nothing animates: the title holds from start to end.';
+  $('#mode-note').textContent = !moving.length
+    ? 'Nothing animates: the title holds from start to end.'
+    : state.typeface === 'display'
+      ? 'Color Pop and White Pop pop dot by dot, in random order.'
+      : 'Word Pan always moves word by word.';
+  const missing = state.typeface === 'display' ? missingGlyphs(state.text) : [];
+  const glyphNote = $('#glyph-note');
+  glyphNote.hidden = !missing.length;
+  glyphNote.textContent = missing.length
+    ? `Display has no ${missing.map((c) => `\u2018${c}\u2019`).join(' ')}, so ${missing.length === 1 ? 'it is' : 'they are'} left out.`
+    : '';
   updateSpacing();
 
   const lands = landsAt();
@@ -262,7 +315,7 @@ function updateNotes() {
   const note = $('#timing-note');
   let text;
   let warn = false;
-  if (!layout.words.length) {
+  if (layout.empty) {
     text = 'Type a title to see it animate.';
   } else if (!inStyle() && out === null) {
     text = `The title is on screen, still, for the whole ${length} s.`;
@@ -281,9 +334,12 @@ function updateNotes() {
     // The last part of the landing is a slow settle, so a little overlap is fine.
     const needed = lands - 0.6 + (state.length - out);
     warn = out < lands - 0.6;
+    const enough = (Math.ceil((lands + state.length - out) * 2) / 2).toFixed(1);
     text = warn
       ? `No time to hold: the title starts leaving at ${Math.max(0, out).toFixed(1)} s, before it has landed. Make the length at least ${(Math.ceil(needed * 2) / 2).toFixed(1)} s or the speed faster.`
-      : `Lands at ${lands.toFixed(1)} s, holds, then animates out from ${out.toFixed(1)} s. The last frame is black.`;
+      : out < lands
+        ? `Animates in until ${lands.toFixed(1)} s and out from ${out.toFixed(1)} s, with no hold in between. For a hold, make the length ${enough} s or more. The last frame is black.`
+        : `Lands at ${lands.toFixed(1)} s, holds, then animates out from ${out.toFixed(1)} s. The last frame is black.`;
   }
   note.textContent = text;
   note.classList.toggle('warn', warn);
@@ -444,26 +500,66 @@ function shiftSpacing(oldText, newText) {
   )
     s++;
   const delta = newText.length - oldText.length;
-  const patch = {};
-  for (const sp of Object.values(SPACING)) {
+  const remap = (values, sp) => {
     const out = {};
-    for (const [k, v] of Object.entries(state[sp.key])) {
+    for (const [k, v] of Object.entries(values || {})) {
       const [lo, hi] = sp.span(Number(k));
       if (hi < p) out[k] = v;
       else if (lo >= oldText.length - s) out[Number(k) + delta] = v;
     }
-    patch[sp.key] = out;
+    return out;
+  };
+  const patch = {};
+  const faces = {};
+  for (const [face, saved] of Object.entries(state.faces)) faces[face] = { ...saved };
+  for (const sp of Object.values(SPACING)) {
+    patch[sp.key] = remap(state[sp.key], sp);
+    // The other typeface keeps its own kerning, on the same letters.
+    for (const saved of Object.values(faces)) if (saved[sp.key]) saved[sp.key] = remap(saved[sp.key], sp);
   }
+  patch.faces = faces;
   return patch;
 }
 
-function bindControls() {
+// Switches between Grotesk and Display: the current typeface's own settings are
+// put aside and the other's come back.
+function switchFace(face) {
+  if (face === state.typeface || !FACE_DEFAULTS[face]) return;
+  const keep = {};
+  for (const k of FACE_KEYS) keep[k] = state[k];
+  const next = cleanFace(face, state.faces[face]);
+  const faces = { ...state.faces, [state.typeface]: keep };
+  delete faces[face];
+  Object.assign(state, next, { typeface: face, faces });
+  syncControls();
+  set({}, true);
+}
+
+// Puts the current settings into every control (on start and after a switch).
+function syncControls() {
+  const face = state.typeface;
+  document.body.classList.toggle('face-display', face === 'display');
+  for (const input of document.querySelectorAll('input[name="typeface"]')) input.checked = input.value === face;
   for (const id of ['in-style', 'out-style']) {
     const sel = $(`#${id}`);
-    for (const s of STYLES) sel.add(new Option(s.name, s.id));
+    sel.length = 0;
+    for (const st of stylesFor(face)) sel.add(new Option(st.name, st.id));
     sel.add(new Option(id === 'in-style' ? 'Hold (no in)' : 'Hold (no out)', 'hold'));
+    sel.value = state[id === 'in-style' ? 'inStyle' : 'outStyle'];
+  }
+  for (const input of document.querySelectorAll('input[name="mode"]')) input.checked = input.value === state.mode;
+  const range = TRACKING_RANGE[face];
+  Object.assign($('#tracking'), { min: range.min, max: range.max, step: range.step });
+  for (const key of ['size', 'tracking', 'leading']) $(`#${key}`).value = state[key];
+}
+
+function bindControls() {
+  for (const input of document.querySelectorAll('input[name="typeface"]')) {
+    input.addEventListener('change', () => switchFace(input.value));
+  }
+  for (const id of ['in-style', 'out-style']) {
+    const sel = $(`#${id}`);
     const key = id === 'in-style' ? 'inStyle' : 'outStyle';
-    sel.value = state[key];
     sel.addEventListener('change', () => set({ [key]: sel.value }, true));
   }
 
@@ -502,7 +598,7 @@ function bindControls() {
 
   for (const name of ['align', 'mode', 'frame']) {
     for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
-      input.checked = input.value === state[name];
+      if (name !== 'mode') input.checked = input.value === state[name];
       input.addEventListener('change', () => set({ [name]: input.value }, true));
     }
   }
@@ -514,15 +610,15 @@ function bindControls() {
 
   for (const key of ['size', 'tracking', 'leading']) {
     const el = $(`#${key}`);
-    el.value = state[key];
     el.addEventListener('input', () => set({ [key]: Number(el.value) }, false));
   }
 
   for (const btn of document.querySelectorAll('[data-reset]')) {
     btn.addEventListener('click', () => {
       const key = btn.dataset.reset;
-      $(`#${key}`).value = DEFAULTS[key];
-      set({ [key]: DEFAULTS[key] }, true);
+      const value = key in FACE_DEFAULTS.grotesk ? FACE_DEFAULTS[state.typeface][key] : DEFAULTS[key];
+      $(`#${key}`).value = value;
+      set({ [key]: value }, true);
     });
   }
 
@@ -563,6 +659,8 @@ function bindControls() {
   }
 
   bindExportDialog();
+  drawFaceLabel();
+  syncControls();
 
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) {
@@ -595,7 +693,8 @@ function fileName(ending, size) {
   const base = frameSize();
   const frame = state.frame === 'custom' ? `${base.w}x${base.h}` : state.frame;
   const scaled = size && (size.w !== base.w || size.h !== base.h) ? `_${size.w}x${size.h}` : '';
-  return `MTV_${styleName}_${frame}${scaled}_${size?.fps || state.fps}fps_${slug}${ending}`;
+  const face = state.typeface === 'display' ? 'Display_' : '';
+  return `MTV_${face}${styleName}_${frame}${scaled}_${size?.fps || state.fps}fps_${slug}${ending}`;
 }
 
 function setStatus(text, isError = false) {
@@ -726,7 +825,7 @@ async function exportMp4() {
     const out = document.createElement('canvas');
     out.width = w;
     out.height = h;
-    const outCtx = out.getContext('2d', { alpha: false, willReadFrequently: true });
+    const outCtx = out.getContext('2d', { willReadFrequently: true });
     const L = makeLayout(outCtx, w, h);
 
     const output = new Output({
@@ -852,7 +951,7 @@ async function exportGif() {
     const out = document.createElement('canvas');
     out.width = w;
     out.height = h;
-    const outCtx = out.getContext('2d', { alpha: false, willReadFrequently: true });
+    const outCtx = out.getContext('2d', { willReadFrequently: true });
     const L = makeLayout(outCtx, w, h);
     let last = 0;
     const bytes = await encodeGif({
@@ -884,6 +983,30 @@ async function exportGif() {
   } finally {
     endExport();
   }
+}
+
+// The word DISPLAY in the Display typeface, for its button.
+function drawFaceLabel() {
+  const word = 'DISPLAY';
+  const step = 3;
+  const dots = [];
+  let x = 0;
+  for (const ch of word) {
+    const g = glyphFor(ch);
+    for (const [c, r] of g.dots) dots.push([(x + c) * step + 2.6, r * step + 2.6]);
+    x += g.width + 1;
+  }
+  const w = (x - 1) * step + 5.2;
+  const h = 4 * step + 5.2;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('class', 'face-word');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML =
+    dots.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="2.6" fill="currentColor"/>`).join('') +
+    dots.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="0.55" class="hole"/>`).join('');
+  $('#face-display').prepend(svg);
 }
 
 // ---- Start -----------------------------------------------------------------

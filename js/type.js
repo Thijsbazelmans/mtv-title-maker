@@ -131,6 +131,7 @@ export function typeset(ctx, opts) {
     width,
     height,
     fitted,
+    empty: !words.length,
   };
 }
 
